@@ -13,18 +13,21 @@ for(const s of SUITS)for(let n=1;n<=9;n++)TYPES.push(s+n);
 for(let n=1;n<=7;n++)TYPES.push('z'+n);
 const RED={m0:'m5',p0:'p5',s0:'s5'};
 const REDS=new Set(Object.keys(RED));
+const activeTypes=()=>RULES.playerCount===3?TYPES.filter(t=>t[0]!=='m'||t==='m1'||t==='m9'):TYPES;
 const LABEL={
  m1:'一萬',m2:'二萬',m3:'三萬',m4:'四萬',m5:'五萬',m6:'六萬',m7:'七萬',m8:'八萬',m9:'九萬',m0:'赤五萬',
  p1:'一筒',p2:'二筒',p3:'三筒',p4:'四筒',p5:'五筒',p6:'六筒',p7:'七筒',p8:'八筒',p9:'九筒',p0:'赤五筒',
  s1:'一索',s2:'二索',s3:'三索',s4:'四索',s5:'五索',s6:'六索',s7:'七索',s8:'八索',s9:'九索',s0:'赤五索',
  z1:'東',z2:'南',z3:'西',z4:'北',z5:'白',z6:'發',z7:'中'
 };
-const RULES=Object.freeze({
- startPoints:25000,returnPoints:25000,firstRequiredPoints:30000,
+let RULES={
+ playerCount:4,startPoints:25000,returnPoints:25000,firstRequiredPoints:30000,
  uma:[15,5,-5,-15],riichiCost:1000,honbaRon:300,honbaTsumo:100,notenTotal:3000,
  kuitan:true,atozuke:true,red:[1,1,1],multipleRon:true,nagashiMangan:true,abortiveDraws:true,
- tobi:true,maxKan:4,maxRound:11,riichiMinWall:4
-});
+ tobi:true,maxKan:4,maxRound:11,riichiMinWall:4,chi:true
+};
+const RULESET_4P={playerCount:4,startPoints:25000,returnPoints:25000,firstRequiredPoints:30000,uma:[15,5,-5,-15],notenTotal:3000,maxRound:11,chi:true,red:[1,1,1]};
+const RULESET_3P={playerCount:3,startPoints:35000,returnPoints:40000,firstRequiredPoints:40000,uma:[20,0,-20],notenTotal:2000,maxRound:5,chi:false,red:[0,1,1]};
 const $=(root,sel)=>root.querySelector(sel);
 const tileBase=t=>RED[t]||t;
 const idOf=t=>{const b=tileBase(t);if(b[0]==='z')return 27+(+b[1]-1);return (b[0]==='m'?0:b[0]==='p'?9:18)+(+b[1]-1)};
@@ -40,12 +43,12 @@ const waitKey=a=>uniq(a.map(tileBase)).sort((a,b)=>idOf(a)-idOf(b)).join(',');
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function counts(tiles){const c=new Array(34).fill(0);for(const t of tiles){const id=idOf(t);if(id>=0&&id<34)c[id]++}return c}
 function sortTiles(tiles){return [...tiles].sort((a,b)=>idOf(a)-idOf(b)||(REDS.has(a)?1:0)-(REDS.has(b)?1:0))}
-function doraNext(t){const id=idOf(t);if(id<27){const suit=Math.floor(id/9),n=id%9;return tileOf(suit*9+(n===8?0:n+1))}if(id<31)return tileOf(27+((id-27+1)%4));if(id<34)return tileOf(31+((id-31+1)%3));return t}
+function doraNext(t){const id=idOf(t);if(id<27){const suit=Math.floor(id/9),n=id%9;if(RULES.playerCount===3&&suit===0)return n===0?'m9':'m1';return tileOf(suit*9+(n===8?0:n+1))}if(id<31)return tileOf(27+((id-27+1)%4));if(id<34)return tileOf(31+((id-31+1)%3));return t}
 function imageTile(t,cls='',extra=''){return `<img class="fnm-tile ${cls}" src="./assets/images/${t}.gif" alt="${esc(LABEL[t]||t)}" draggable="false" ${extra}>`}
 function backTile(cls=''){return `<span class="fnm-back ${cls}" aria-hidden="true"></span>`}
 function removeTiles(hand,targets){const src=hand.slice();for(const wanted of targets){const i=src.findIndex(x=>tileBase(x)===tileBase(wanted));if(i<0)return null;src.splice(i,1)}return src}
 function takeMatching(hand,target,n){const out=[];for(const t of hand)if(tileBase(t)===tileBase(target)){out.push(t);if(out.length===n)break}return out}
-function calledSlot(seat,from){const d=(from-seat+4)%4;return d===3?0:d===2?1:2}
+function calledSlot(seat,from,count=4){const d=(from-seat+count)%count;return d===count-1?0:d===Math.floor(count/2)?1:2}
 
 function decomposeStandard(tiles,needSets=4){
   const out=[],c=counts(tiles);
@@ -82,7 +85,7 @@ function waitsFor(player){
   const kans=player.melds.filter(m=>m.type==='ankan'||m.type==='daiminkan'||m.type==='kakan').length;
   const need=13+kans-meldTileCount(player.melds);
   if(player.hand.length!==need)return waits;
-  for(const t of TYPES)if(completeConcealed([...player.hand,t],player.melds).ok)waits.push(t);
+  for(const t of activeTypes())if(completeConcealed([...player.hand,t],player.melds).ok)waits.push(t);
   if(waits.length===1&&counts(player.hand)[idOf(waits[0])]===4)return [];
   return waits;
 }
@@ -329,7 +332,7 @@ function aiKnownCounts(game,p){
 function aiUkeire(game,p,hand=p.hand){
   const now=playerShanten(p,hand);if(now<0)return 0;
   const known=aiKnownCounts(game,{...p,hand});let total=0;
-  for(const t of TYPES){
+  for(const t of activeTypes()){
     const id=idOf(t),remain=4-known[id];
     if(remain<=0)continue;
     const next=playerShanten({...p,hand:[...hand,t]},[...hand,t]);
@@ -427,7 +430,7 @@ function aiOpenYakuPaths(game,p){
 function aiCallEvaluation(game,p,type,used,called){
   const rest=removeTiles(p.hand,used);if(!rest)return {accept:false,score:-Infinity};
   const from=game.lastActor;
-  const meld={type,tiles:[...used,called],from,calledAt:calledSlot(p.seat,from),calledTile:called};
+  const meld={type,tiles:[...used,called],from,calledAt:calledSlot(p.seat,from,game.players.length),calledTile:called};
   const sim={...p,hand:sortTiles(rest),melds:[...p.melds,meld],called:true};
   const baseSh=playerShanten(p),baseUke=aiUkeire(game,p,p.hand);
   const path=aiOpenYakuPaths(game,sim);
@@ -558,14 +561,14 @@ function kanPreservesWaits(game,seat,target){
 }
 
 class Game{
-  constructor(){this.reset()}
+  constructor(mode='yonma'){this.mode=mode;this.playerCount=mode==='sanma'?3:4;this.reset()}
   reset(){
     this.players=[];this.wall=[];this.dead=[];this.rinshan=[];this.doraIndicators=[];this.uraIndicators=[];
     this.roundIndex=0;this.dealer=0;this.startDealer=0;this.honba=0;this.riichiSticks=0;this.current=0;this.phase='idle';this.lastDiscard=null;this.lastActor=null;this.pending=null;
     this.turnNo=0;this.anyCall=false;this.firstDiscards=[];this.kanCount=0;this.kanOwners=new Set();this._advance=0;this.ended=false;this.discardSerial=0;this.kanAbortPending=false;this.pendingKanDora=false;this.callSeq=0;this.lastCall=null;this.reactionPassed=new Set();
   }
   start(){
-    this.players=Array.from({length:4},(_,seat)=>({
+    this.players=Array.from({length:this.playerCount},(_,seat)=>({
       seat,name:seat===0?'YOU':`AI ${seat}`,score:RULES.startPoints,wind:0,roundWind:0,hand:[],melds:[],river:[],paoDaisangen:null,paoDaisuushii:null,
       riichi:false,doubleRiichi:false,ippatsu:false,temporaryFuriten:false,riichiFuriten:false,forbidden:[],lastDraw:null,rinshanDraw:false,called:false
     }));
@@ -579,14 +582,15 @@ class Game{
       // Reaching South 4 / West 4 is handled after the completed hand, not before repeated dealer hands.
       if(this.players.some(p=>p.score<0)){this.endSession('飛び終了');return}
     }
-    this.wall=[];for(const t of TYPES)for(let i=0;i<4;i++)this.wall.push(t);
-    for(const [r,b] of Object.entries(RED)){const i=this.wall.indexOf(b);if(i>=0)this.wall[i]=r}
+    this.wall=[];const wallTypes=this.mode==='sanma'?TYPES.filter(t=>t[0]!=='m'||t==='m1'||t==='m9'):TYPES;
+    for(const t of wallTypes)for(let i=0;i<4;i++)this.wall.push(t);
+    for(const [r,b] of Object.entries(RED)){if(this.mode==='sanma'&&r==='m0')continue;const i=this.wall.indexOf(b);if(i>=0)this.wall[i]=r}
     shuffle(this.wall);this.dead=this.wall.splice(-14);this.rinshan=this.dead.slice(0,4);this.doraIndicators=[this.dead[4]];this.uraIndicators=[this.dead[5]];
     this.current=this.dealer;this.turnNo=0;this.lastDiscard=null;this.lastActor=null;this.pending=null;this.phase='discard';this.anyCall=false;this.firstDiscards=[];this.kanCount=0;this.kanOwners=new Set();this.kanAbortPending=false;this.pendingKanDora=false;this.callSeq=0;this.lastCall=null;this.reactionPassed=new Set();
-    for(let s=0;s<4;s++){
-      const p=this.players[s];p.wind=(s-this.dealer+4)%4;p.roundWind=Math.min(3,Math.floor(this.roundIndex/4));p.hand=[];p.melds=[];p.river=[];p.riichi=false;p.doubleRiichi=false;p.ippatsu=false;p.temporaryFuriten=false;p.riichiFuriten=false;p.forbidden=[];p.lastDraw=null;p.rinshanDraw=false;p.called=false;p.paoDaisangen=null;p.paoDaisuushii=null;
+    for(let s=0;s<this.playerCount;s++){
+      const p=this.players[s];p.wind=(s-this.dealer+this.playerCount)%this.playerCount;p.roundWind=Math.min(3,Math.floor(this.roundIndex/this.playerCount));p.hand=[];p.melds=[];p.river=[];p.riichi=false;p.doubleRiichi=false;p.ippatsu=false;p.temporaryFuriten=false;p.riichiFuriten=false;p.forbidden=[];p.lastDraw=null;p.rinshanDraw=false;p.called=false;p.paoDaisangen=null;p.paoDaisuushii=null;
     }
-    for(let i=0;i<13;i++)for(let s=0;s<4;s++)this.players[s].hand.push(this.wall.shift());
+    for(let i=0;i<13;i++)for(let s=0;s<this.playerCount;s++)this.players[s].hand.push(this.wall.shift());
     for(const p of this.players)p.hand=sortTiles(p.hand);
     this.draw(this.dealer);
   }
@@ -634,7 +638,7 @@ class Game{
     else mahjongAudio('dahai11');
     return out;
   }
-  nextAfterNoCall(){const next=(this.lastActor+1)%4;this.draw(next);}
+  nextAfterNoCall(){const next=(this.lastActor+1)%this.playerCount;this.draw(next);}
   lastRiverId(){const p=this.players[this.lastActor];return p?.river?.[p.river.length-1]?.id??null}
   ronScore(seat){
     if(this.phase!=='reaction'||this.lastDiscard==null||this.lastActor==null)return null;
@@ -662,8 +666,8 @@ class Game{
   ronCandidates(){
     if(this.phase!=='reaction'||this.lastDiscard==null||this.lastActor==null)return [];
     const out=[];
-    for(let d=1;d<=3;d++){
-      const seat=(this.lastActor+d)%4;
+    for(let d=1;d<this.playerCount;d++){
+      const seat=(this.lastActor+d)%this.playerCount;
       const score=this.ronScore(seat);
       if(score)out.push({seat,distance:d,score});
     }
@@ -680,7 +684,7 @@ class Game{
     if(this.abortiveReason())return {ron:false,pon:false,daiminkan:false,chi:[]};
     if(p.riichi||this.kanCount>=RULES.maxKan)return {ron:false,pon:false,daiminkan:false,chi:[]};
     const pon=legalPon(p,t),daiminkan=legalDaiminkan(p,t);
-    const chi=seat===(this.lastActor+1)%4?chiOptions(p.hand,t):[];
+    const chi=RULES.chi&&seat===(this.lastActor+1)%this.playerCount?chiOptions(p.hand,t):[];
     return {ron:false,pon,daiminkan,chi};
   }
   pass(seat){
@@ -715,15 +719,15 @@ class Game{
     if(type==='pon'){
       if(!legalPon(p,called)||used.length!==2||used.some(x=>tileBase(x)!==tileBase(called)))return false;
       const rest=removeTiles(p.hand,used);if(!rest)return false;p.hand=sortTiles(rest);
-      const meld={type:'pon',tiles:[...used,called],from,calledAt:calledSlot(seat,from),calledTile:called,calledRiverId:riverId};
+      const meld={type:'pon',tiles:[...used,called],from,calledAt:calledSlot(seat,from,this.playerCount),calledTile:called,calledRiverId:riverId};
       p.melds.push(meld);
       this.removeClaimedDiscard(from,riverId);this.updatePaoAfterCall(p,meld);
       p.called=true;p.forbidden=[tileBase(called)];
       this.lastCall={id:++this.callSeq,seat,type:'pon',from,tile:called,tiles:meld.tiles.slice()};
     }else if(type==='chi'){
-      if(seat!==(from+1)%4||used.length!==2||!chiOptions(p.hand,called).some(o=>waitKey([...o,called])===waitKey([...used,called])))return false;
+      if(seat!==(from+1)%this.playerCount||used.length!==2||!chiOptions(p.hand,called).some(o=>waitKey([...o,called])===waitKey([...used,called])))return false;
       const rest=removeTiles(p.hand,used);if(!rest)return false;p.hand=sortTiles(rest);
-      const meld={type:'chi',tiles:[...used,called],from,calledAt:calledSlot(seat,from),calledTile:called,calledRiverId:riverId};
+      const meld={type:'chi',tiles:[...used,called],from,calledAt:calledSlot(seat,from,this.playerCount),calledTile:called,calledRiverId:riverId};
       p.melds.push(meld);
       this.removeClaimedDiscard(from,riverId);
       p.called=true;p.forbidden=this.forbiddenAfterChi(used,called);
@@ -743,7 +747,7 @@ class Game{
   kanOptions(seat){
     const p=this.players[seat];if(!p)return [];
     const c=counts(p.hand),out=[];
-    for(const t of TYPES){if(c[idOf(t)]===4&&(!p.riichi||kanPreservesWaits(this,seat,t)))out.push({type:'ankan',tile:t})}
+    for(const t of activeTypes()){if(c[idOf(t)]===4&&(!p.riichi||kanPreservesWaits(this,seat,t)))out.push({type:'ankan',tile:t})}
     if(!p.riichi)for(const m of p.melds.filter(m=>m.type==='pon')){const t=tileBase(m.tiles[0]);if(takeMatching(p.hand,t,1).length===1)out.push({type:'kakan',tile:t})}
     return uniq(out.map(x=>`${x.type}:${x.tile}`)).map(k=>{const [type,tile]=k.split(':');return {type,tile}});
   }
@@ -754,7 +758,7 @@ class Game{
       const actual=takeMatching(p.hand,target,3);if(actual.length!==3)return false;
       const from=this.lastActor,called=this.lastDiscard,riverId=this.lastRiverId();
       p.hand=removeTiles(p.hand,actual);
-      const meld={type:'daiminkan',tiles:[...actual,called],from,calledAt:calledSlot(seat,from),calledTile:called,calledRiverId:riverId};
+      const meld={type:'daiminkan',tiles:[...actual,called],from,calledAt:calledSlot(seat,from,this.playerCount),calledTile:called,calledRiverId:riverId};
       p.melds.push(meld);
       this.removeClaimedDiscard(from,riverId);this.updatePaoAfterCall(p,meld);
       this.lastCall={id:++this.callSeq,seat,type:'daiminkan',from,tile:called,tiles:meld.tiles.slice()};
@@ -763,8 +767,8 @@ class Game{
     if(this.phase!=='discard'||seat!==this.current)return false;
     if(type==='ankan'){
       const candidates=[];
-      for(let d=1;d<=3;d++){
-        const s=(seat+d)%4,q=this.players[s];
+      for(let d=1;d<this.playerCount;d++){
+        const s=(seat+d)%this.playerCount,q=this.players[s];
         const score=calcWin(q,target,{tsumo:false,chankan:true,seatWind:q.wind,roundWind:q.roundWind,doraIndicators:this.doraIndicators,uraIndicators:this.uraIndicators,houtei:false});
         if(score.valid&&score.yaku.some(y=>String(y.name).startsWith('国士無双')))candidates.push({seat:s,distance:d,score});
       }
@@ -780,7 +784,7 @@ class Game{
     }else if(type==='kakan'){
       if(p.riichi)return false;
       const m=p.melds.find(m=>m.type==='pon'&&tileBase(m.tiles[0])===target),actual=takeMatching(p.hand,target,1);if(!m||actual.length!==1)return false;
-      const candidates=[];for(let d=1;d<=3;d++){const s=(seat+d)%4,q=this.players[s],score=calcWin(q,actual[0],{tsumo:false,chankan:true,seatWind:q.wind,roundWind:q.roundWind,doraIndicators:this.doraIndicators,uraIndicators:this.uraIndicators,houtei:false});if(score.valid)candidates.push({seat:s,distance:d,score})}
+      const candidates=[];for(let d=1;d<this.playerCount;d++){const s=(seat+d)%this.playerCount,q=this.players[s],score=calcWin(q,actual[0],{tsumo:false,chankan:true,seatWind:q.wind,roundWind:q.roundWind,doraIndicators:this.doraIndicators,uraIndicators:this.uraIndicators,houtei:false});if(score.valid)candidates.push({seat:s,distance:d,score})}
       if(candidates.length){this.phase='win';this.pending={winners:candidates.map(x=>({seat:x.seat,tile:actual[0],tsumo:false,score:x.score,distance:x.distance,from:seat})),ctx:{chankan:true}};return true;}
       p.hand=removeTiles(p.hand,actual);m.type='kakan';m.addedIndex=3;m.tiles.push(actual[0]);
       this.lastCall={id:++this.callSeq,seat,type:'kakan',from:seat,tile:actual[0],tiles:m.tiles.slice()};
@@ -819,7 +823,7 @@ class Game{
     if(this.phase==='abortive')return this.pending?.reason||'途中流局';
     if(!RULES.abortiveDraws)return null;
     if(this.kanAbortPending)return '四槓散了';
-    if(this.firstDiscards.length===4&&!this.anyCall){const b=tileBase(this.firstDiscards[0]);if(['z1','z2','z3','z4'].includes(b)&&this.firstDiscards.every(t=>tileBase(t)===b))return '四風連打';}
+    if(this.playerCount===4&&this.firstDiscards.length===4&&!this.anyCall){const b=tileBase(this.firstDiscards[0]);if(['z1','z2','z3','z4'].includes(b)&&this.firstDiscards.every(t=>tileBase(t)===b))return '四風連打';}
     if(this.players.length===4&&this.players.every(p=>p.riichi))return '四家立直';
     return null;
   }
@@ -837,7 +841,7 @@ class Game{
       const first=[...this.players].sort((a,b)=>b.score-a.score||a.wind-b.wind)[0];
       if(first){first.score+=this.riichiSticks*1000;this.riichiSticks=0;}
     }
-    const ordered=[...this.players].sort((a,b)=>b.score-a.score||((a.seat-this.startDealer+4)%4)-((b.seat-this.startDealer+4)%4));
+    const ordered=[...this.players].sort((a,b)=>b.score-a.score||((a.seat-this.startDealer+this.playerCount)%this.playerCount)-((b.seat-this.startDealer+this.playerCount)%this.playerCount));
     this.sessionResult={reason,players:ordered.map((p,i)=>({seat:p.seat,name:p.name,score:p.score,uma:RULES.uma[i],final:+(((p.score-RULES.returnPoints)/1000)+RULES.uma[i]).toFixed(1)}))};
   }
 }
@@ -845,7 +849,7 @@ class Game{
 class MahjongUI{
   constructor(host){
     this.host=host;
-    this.game=new Game();
+    this.mode='yonma';this.game=new Game(this.mode);
     this.running=false;
     this.timer=null;
     this.resizeObserver=null;
@@ -993,11 +997,15 @@ class MahjongUI{
     arena.style.setProperty('--viewport-height',String(h));
   }
 
-  start(){
+  start(mode='yonma'){
     cancelMahjongAudioTimers();
     this.running=true;
+    this.mode=mode==='sanma'?'sanma':'yonma';
+    RULES={...RULES,...(this.mode==='sanma'?RULESET_3P:RULESET_4P)};
+    this.game=new Game(this.mode);
     this.game.reset();
     this.game.start();
+    const root=$(this.host,'.fnm-root');if(root)root.classList.toggle('sanma',this.mode==='sanma');
     this.riichiMode=false;
     this.winEffectKey=null;
     this.winEffectPlaying=false;
@@ -1182,12 +1190,12 @@ class MahjongUI{
       if(o.daiminkan){
         const used=takeMatching(p.hand,g.lastDiscard,3);
         const ev=aiCallEvaluation(g,p,'pon',used,g.lastDiscard);
-        if(ev.accept)candidates.push({seat,prio:3,type:'daiminkan',score:ev.score,distance:(seat-g.lastActor+4)%4});
+        if(ev.accept)candidates.push({seat,prio:3,type:'daiminkan',score:ev.score,distance:(seat-g.lastActor+g.players.length)%g.players.length});
       }
       if(o.pon){
         const used=takeMatching(p.hand,g.lastDiscard,2);
         const ev=aiCallEvaluation(g,p,'pon',used,g.lastDiscard);
-        if(ev.accept)candidates.push({seat,prio:3,type:'pon',score:ev.score,distance:(seat-g.lastActor+4)%4});
+        if(ev.accept)candidates.push({seat,prio:3,type:'pon',score:ev.score,distance:(seat-g.lastActor+g.players.length)%g.players.length});
       }
       if(o.chi.length){
         let bestChi=null;
@@ -1195,7 +1203,7 @@ class MahjongUI{
           const ev=aiCallEvaluation(g,p,'chi',opt,g.lastDiscard);
           if(ev.accept&&(!bestChi||ev.score<bestChi.score))bestChi={opt,score:ev.score};
         }
-        if(bestChi)candidates.push({seat,prio:2,type:'chi',opt:bestChi.opt,score:bestChi.score,distance:(seat-g.lastActor+4)%4});
+        if(bestChi)candidates.push({seat,prio:2,type:'chi',opt:bestChi.opt,score:bestChi.score,distance:(seat-g.lastActor+g.players.length)%g.players.length});
       }
     }
 
@@ -1210,7 +1218,7 @@ class MahjongUI{
         if(!bestAI)return false;
         if(humanHasPon && bestAI.prio<3)return false;
         if(humanHasChi && bestAI.prio<2)return false;
-        const humanDist=(0-g.lastActor+4)%4;
+        const humanDist=(0-g.lastActor+g.players.length)%g.players.length;
         // A human player's legal Pon/kan window must remain selectable.
         // Do not let an AI of the same call priority steal the player's call
         // merely because its seat is closer to the discarder. AI calls are
@@ -1307,7 +1315,7 @@ class MahjongUI{
     if(action==='ron'){
       const humanRon=g.ronScore(0);
       if(humanRon){
-        const human={seat:0,tile:g.lastDiscard,tsumo:false,score:humanRon,distance:(0-g.lastActor+4)%4,from:g.lastActor};
+        const human={seat:0,tile:g.lastDiscard,tsumo:false,score:humanRon,distance:(0-g.lastActor+g.players.length)%g.players.length,from:g.lastActor};
         const others=g.ronCandidates().filter(x=>x.seat!==0).map(x=>({
           seat:x.seat,tile:g.lastDiscard,tsumo:false,score:x.score,
           distance:x.distance,from:g.lastActor
@@ -1490,7 +1498,7 @@ class MahjongUI{
 
   renderSeats(){
     const g=this.game;
-    for(let s=0;s<4;s++){
+    for(let s=0;s<g.players.length;s++){
       const p=g.players[s];
       const card=$(this.host,`#card${s}`);
       if(card){
@@ -1551,7 +1559,7 @@ class MahjongUI{
   renderMeld(m,s){
     const raw=m.tiles.slice();
     const calledTile=m.calledTile!=null?tileBase(m.calledTile):null;
-    const calledIndex=m.type==='ankan'?-1:(m.calledAt??calledSlot(s,m.from??s));
+    const calledIndex=m.type==='ankan'?-1:(m.calledAt??calledSlot(s,m.from??s,this.game.players.length));
     const addedIndex=m.addedIndex??-1;
     let slots=raw.slice();
 
@@ -1578,8 +1586,8 @@ class MahjongUI{
 
   renderCenter(){
     const g=this.game;
-    const wind=g.roundIndex<4?'東':g.roundIndex<8?'南':'西';
-    const num=(g.roundIndex%4)+1;
+    const wind=g.roundIndex<g.playerCount?'東':g.roundIndex<g.playerCount*2?'南':'西';
+    const num=(g.roundIndex%g.playerCount)+1;
     $(this.host,'#roundText').textContent=`${wind}${num}局`;
     $(this.host,'#honbaText').textContent=g.honba>0?`${g.honba}本場`:'0本場';
     $(this.host,'#remainText').textContent=fmt(g.wall.length);
@@ -1600,7 +1608,7 @@ class MahjongUI{
     }
     $(this.host,'#doraArea').innerHTML=g.doraIndicators.map(t=>imageTile(t)).join('');
 
-    for(let s=0;s<4;s++){
+    for(let s=0;s<g.players.length;s++){
       const p=g.players[s];
       const item=$(this.host,`[data-center-seat="${s}"]`);
       const w=$(this.host,`#centerWind${s}`);
@@ -1804,12 +1812,12 @@ class MahjongUI{
     if(g.players.some(p=>p.score<0)){g.endSession('飛び終了');return}
     const dealerWin=winners.some(w=>w.seat===g.dealer);
     const leader=Math.max(...g.players.map(p=>p.score));
-    const south4=g.roundIndex===7,west4=g.roundIndex===11;
+    const south4=g.roundIndex===g.playerCount*2-1,west4=g.playerCount===4&&g.roundIndex===11;
     if(south4&&dealerWin&&g.players[g.dealer].score>=RULES.firstRequiredPoints){g.endSession('あがりやめ');return}
     if((south4||g.roundIndex>7)&&leader>=RULES.firstRequiredPoints){g.endSession(south4?'オーラス終了':'サドンデス終了');return}
     if(west4){g.endSession('西4局終了');return}
     if(dealerWin){g.honba++;g._advance=0}
-    else{g.honba=0;g.dealer=(g.dealer+1)%4;g._advance=1}
+    else{g.honba=0;g.dealer=(g.dealer+1)%g.players.length;g._advance=1}
   }
 
   applyPayments(winners){
@@ -1828,11 +1836,11 @@ class MahjongUI{
         if(p.wind===0){
           const each=rounded(normalBase,2)+normalHonba;
           for(const q of g.players)if(q.seat!==p.seat)q.score-=each;
-          p.score+=each*3;
+          p.score+=each*(g.players.length-1);
         }else{
           const dp=rounded(normalBase,2)+normalHonba,cp=rounded(normalBase,1)+normalHonba;
           for(const q of g.players)if(q.seat!==p.seat)q.score-=q.wind===0?dp:cp;
-          p.score+=dp+cp*2;
+          p.score+=dp+cp*(g.players.length-2);
         }
       }
     }else{
@@ -1878,30 +1886,42 @@ class MahjongUI{
       }
     }else{
       const n=ten.size;
-      if(n&&n<4){
-        const gain=RULES.notenTotal/n,loss=RULES.notenTotal/(4-n);
+      if(n&&n<g.players.length){
+        const gain=RULES.notenTotal/n,loss=RULES.notenTotal/(g.players.length-n);
         for(const p of g.players)p.score+=ten.has(p.seat)?gain:-loss;
       }
     }
     if(g.players.some(p=>p.score<0)){g.endSession('飛び終了');return}
     const dealerTen=ten.has(g.dealer)||nagashiSet.has(g.dealer);
     const leader=Math.max(...g.players.map(p=>p.score));
-    const south4=g.roundIndex===7,west4=g.roundIndex===11;
+    const south4=g.roundIndex===g.playerCount*2-1,west4=g.playerCount===4&&g.roundIndex===11;
     if(south4&&dealerTen&&g.players[g.dealer].score>=RULES.firstRequiredPoints){g.endSession('テンパイやめ');return}
     if((south4||g.roundIndex>7)&&leader>=RULES.firstRequiredPoints){g.endSession(south4?'オーラス終了':'サドンデス終了');return}
     if(west4){g.endSession('西4局終了');return}
     g.honba++;
     if(dealerTen)g._advance=0;
-    else{g.dealer=(g.dealer+1)%4;g._advance=1}
+    else{g.dealer=(g.dealer+1)%g.players.length;g._advance=1}
   }
 }
 function pTxt(p){if(p.riichi)return '立直中';if(p.forbidden.length)return '牌を選んで打牌（食い替え禁止）';return '牌を選んで打牌'}
 
-function safeStart(){
+function safeStart(mode){
   const host=document.getElementById('modalContent');if(!host)throw new Error('modalContent が見つかりません');
-  if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){} }
+  if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null;}
   host.classList.add('fn-mahjong-host');
-  const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.start();
+  if(!mode){
+    host.innerHTML=`<section class="fnm-select-lobby">
+      <div class="fnm-select-brand">FORTUNE NOIR <span>/ MAHJONG</span></div>
+      <h2>SELECT TABLE</h2><p>対局形式を選択してください</p>
+      <div class="fnm-select-grid">
+        <button type="button" data-mj-mode="yonma"><b>四人麻雀</b><span>4 PLAYER</span><small>25,000 POINTS / 4 SEATS</small></button>
+        <button type="button" data-mj-mode="sanma"><b>三人麻雀</b><span>3 PLAYER</span><small>35,000 POINTS / 3 SEATS</small></button>
+      </div>
+    </section>`;
+    host.querySelectorAll('[data-mj-mode]').forEach(btn=>btn.addEventListener('click',()=>safeStart(btn.dataset.mjMode),{once:true}));
+    return;
+  }
+  const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.start(mode);
 }
 function safeStop(){const host=document.getElementById('modalContent');if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}host?.classList.remove('fn-mahjong-host')}
 window.FN_MAHJONG_START=safeStart;window.FN_MAHJONG_STOP=safeStop;
