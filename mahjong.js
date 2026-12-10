@@ -249,7 +249,11 @@ function calcWin(p,win,ctx){
   let best=null;
   for(const v of variants){
     const e=evaluateYaku(p,win,{...ctx,chiitoi:!!v.chiitoi,kokushi:!!v.kokushi,kokushi13:!!v.kokushi13},v.comp||null);
-    const trueYaku=e.yaku.filter(y=>!['ドラ','裏ドラ','赤ドラ'].includes(y.name));
+    if(p.nuki?.length){
+      e.han+=p.nuki.length;
+      e.yaku.push({name:'抜きドラ',han:p.nuki.length});
+    }
+    const trueYaku=e.yaku.filter(y=>!['ドラ','裏ドラ','赤ドラ','抜きドラ'].includes(y.name));
     if(!trueYaku.length)continue;
     const fu=v.chiitoi?25:v.kokushi?0:fuFor(p,win,ctx,v.comp,e.yaku);
     const bp=e.yakuman?{base:8000*e.yakuman,limit:e.yakuman===1?'役満':`${e.yakuman}倍役満`}:limitBase(e.han,fu);
@@ -569,7 +573,7 @@ class Game{
   }
   start(){
     this.players=Array.from({length:this.playerCount},(_,seat)=>({
-      seat,name:seat===0?'YOU':`AI ${seat}`,score:RULES.startPoints,wind:0,roundWind:0,hand:[],melds:[],river:[],paoDaisangen:null,paoDaisuushii:null,
+      seat,name:seat===0?'YOU':`AI ${seat}`,score:RULES.startPoints,wind:0,roundWind:0,hand:[],melds:[],river:[],paoDaisangen:null,paoDaisuushii:null,nuki:[],
       riichi:false,doubleRiichi:false,ippatsu:false,temporaryFuriten:false,riichiFuriten:false,forbidden:[],lastDraw:null,rinshanDraw:false,called:false
     }));
     this.startDealer=this.dealer;
@@ -588,7 +592,7 @@ class Game{
     shuffle(this.wall);this.dead=this.wall.splice(-14);this.rinshan=this.dead.slice(0,4);this.doraIndicators=[this.dead[4]];this.uraIndicators=[this.dead[5]];
     this.current=this.dealer;this.turnNo=0;this.lastDiscard=null;this.lastActor=null;this.pending=null;this.phase='discard';this.anyCall=false;this.firstDiscards=[];this.kanCount=0;this.kanOwners=new Set();this.kanAbortPending=false;this.pendingKanDora=false;this.callSeq=0;this.lastCall=null;this.reactionPassed=new Set();
     for(let s=0;s<this.playerCount;s++){
-      const p=this.players[s];p.wind=(s-this.dealer+this.playerCount)%this.playerCount;p.roundWind=Math.min(3,Math.floor(this.roundIndex/this.playerCount));p.hand=[];p.melds=[];p.river=[];p.riichi=false;p.doubleRiichi=false;p.ippatsu=false;p.temporaryFuriten=false;p.riichiFuriten=false;p.forbidden=[];p.lastDraw=null;p.rinshanDraw=false;p.called=false;p.paoDaisangen=null;p.paoDaisuushii=null;
+      const p=this.players[s];p.wind=(s-this.dealer+this.playerCount)%this.playerCount;p.roundWind=Math.min(3,Math.floor(this.roundIndex/this.playerCount));p.hand=[];p.melds=[];p.river=[];p.riichi=false;p.doubleRiichi=false;p.ippatsu=false;p.temporaryFuriten=false;p.riichiFuriten=false;p.forbidden=[];p.lastDraw=null;p.rinshanDraw=false;p.called=false;p.paoDaisangen=null;p.paoDaisuushii=null;p.nuki=[];
     }
     for(let i=0;i<13;i++)for(let s=0;s<this.playerCount;s++)this.players[s].hand.push(this.wall.shift());
     for(const p of this.players)p.hand=sortTiles(p.hand);
@@ -608,6 +612,21 @@ class Game{
       if(w.valid){this.phase='win';this.pending={winners:[{seat,tile:t,tsumo:true,score:w,from:seat}],ctx:{tsumo:true,rinshan:true}};this.kanAbortPending=false;}
     }
     return t;
+  }
+  extractNorth(seat){
+    if(this.mode!=='sanma'||this.phase!=='discard'||seat!==this.current)return false;
+    const p=this.players[seat];
+    if(!p||p.riichi||!p.hand.includes('z4')||!this.wall.length)return false;
+    const i=p.hand.indexOf('z4');
+    p.hand.splice(i,1);
+    p.nuki=p.nuki||[];
+    p.nuki.push('z4');
+    p.lastDraw=null;
+    // Sanma Kita uses a live-wall replacement draw, not a rinshan draw.
+    this.draw(seat,false);
+    this.anyCall=true;
+    p.ippatsu=false;
+    return true;
   }
   discard(seat,tile,declareRiichi=false){
     if(this.phase!=='discard'||seat!==this.current)return null;
@@ -660,7 +679,7 @@ class Game{
       houtei:this.wall.length===0
     });
     // Ron must have a real yaku. Dora/red-dora alone are not a yaku and cannot enable a Ron.
-    const hasYaku=!!score?.valid&&Array.isArray(score.yaku)&&score.yaku.some(y=>!['ドラ','裏ドラ','赤ドラ'].includes(y.name));
+    const hasYaku=!!score?.valid&&Array.isArray(score.yaku)&&score.yaku.some(y=>!['ドラ','裏ドラ','赤ドラ','抜きドラ'].includes(y.name));
     return score?.valid&&hasYaku?score:null;
   }
   ronCandidates(){
@@ -1094,6 +1113,9 @@ class MahjongUI{
     if(g.phase==='discard'&&g.current!==0){
       const p=g.players[g.current];
       const draw=p.lastDraw;
+      if(g.mode==='sanma'&&!p.riichi&&p.hand.includes('z4')&&g.wall.length>0){
+        if(g.extractNorth(g.current)){this.render();return;}
+      }
       if(draw){
         const win=calcWin(p,draw,{
           tsumo:true,seatWind:p.wind,roundWind:p.roundWind,
@@ -1184,7 +1206,8 @@ class MahjongUI{
     }
 
     const candidates=[];
-    for(const seat of [1,2,3]){
+    for(let seat=0;seat<g.playerCount;seat++){
+      if(seat===0)continue;
       if(g.reactionPassed.has(seat))continue;
       const p=g.players[seat],o=g.actionOptions(seat);
       if(o.daiminkan){
@@ -1306,6 +1329,10 @@ class MahjongUI{
   handleAction(action){
     const g=this.game;
     if(!this.running)return;
+    if(action==='nuki'){
+      if(g.extractNorth(0))this.render();
+      return;
+    }
     if(action==='pass'){
       g.pass(0);
       this.resolveAIReactions();
@@ -1415,6 +1442,7 @@ class MahjongUI{
   humanActions(){
     const g=this.game,p=g.players[0],a=[];
     if(g.phase==='discard'&&g.current===0){
+      if(g.mode==='sanma'&&!p.riichi&&p.hand.includes('z4')&&g.wall.length>0)a.push({id:'nuki',label:'北抜き'});
       if(p.lastDraw){
         const ctx={
           tsumo:true,seatWind:p.wind,roundWind:p.roundWind,
@@ -1516,7 +1544,8 @@ class MahjongUI{
       seatEl?.classList.toggle('has-melds',p.melds.length>0);
       seatEl?.style.setProperty('--meld-count',String(p.melds.length));
       seatEl?.style.setProperty('--meld-shift',`${Math.min(155,40+(p.melds.length*38))}px`);
-      meld.innerHTML=p.melds.map(m=>this.renderMeld(m,s)).join('');
+      meld.innerHTML=p.melds.map(m=>this.renderMeld(m,s)).join('')+
+        (p.nuki||[]).map(t=>`<span class="fnm-nuki-tile">${imageTile(t)}</span>`).join('');
       river.innerHTML=p.river.map((r,i)=>{
         const pos=this.riverGridPosition(s,i);
         return `<span class="fnm-river-tile${r.riichi?' riichi-discard':''}${r.id===g.discardSerial?' last':''}" style="grid-column:${pos.col};grid-row:${pos.row}">${imageTile(r.tile)}</span>`;
@@ -1551,8 +1580,9 @@ class MahjongUI{
   riverGridPosition(s,i){
     const n=Math.min(17,Math.max(0,i));
     const row=Math.floor(n/6),col=n%6;
-    // Every player gets the same local river order: left -> right, then next row.
-    // The entire river grid is rotated by CSS into that player's physical view.
+    // In sanma, seat 2 is the West player opposite the user. Their discard
+    // sequence runs from screen-right to screen-left, as viewed from that seat.
+    if(this.game.mode==='sanma'&&s===2)return {col:6-col,row:row+1};
     return {col:col+1,row:row+1};
   }
 

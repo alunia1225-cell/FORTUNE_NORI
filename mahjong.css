@@ -1484,3 +1484,28 @@
 .fn-mahjong-host .fnm-root.sanma .river-top{left:126px;right:auto;top:267px;bottom:auto;transform:none;width:93px;height:246px;grid-template-columns:repeat(3,31px);grid-template-rows:repeat(6,41px);grid-auto-flow:column}
 .fn-mahjong-host .fnm-root.sanma .meld-top{left:70px!important;right:auto!important;top:auto!important;bottom:120px!important;transform:rotate(90deg)!important;transform-origin:center center!important}
 .fn-mahjong-host .fnm-root.sanma .meld-top .fnm-meld-group{flex-direction:column}
+
+
+/* Sanma table geometry: only the three occupied sides are shown. */
+.fn-mahjong-host .fnm-root.sanma .fnm-seat-left,
+.fn-mahjong-host .fnm-root.sanma .fnm-wall-left{display:none!important}
+.fn-mahjong-host .fnm-root.sanma .fnm-scoregrid{
+  grid-template-columns:1fr 1fr;
+  grid-template-rows:1fr 1fr;
+}
+.fn-mahjong-host .fnm-root.sanma [data-center-seat="3"]{display:none!important}
+.fn-mahjong-host .fnm-root.sanma [data-center-seat="2"]{grid-column:1 / 3;grid-row:1}
+.fn-mahjong-host .fnm-root.sanma [data-center-seat="0"]{grid-column:1;grid-row:2}
+.fn-mahjong-host .fnm-root.sanma [data-center-seat="1"]{grid-column:2;grid-row:2}
+.fn-mahjong-host .fnm-nuki-tile{
+  display:inline-flex;
+  flex:0 0 auto;
+  width:30px;
+  height:40px;
+  align-items:center;
+  justify-content:center;
+}
+.fn-mahjong-host .fnm-nuki-tile .fnm-tile{width:30px;height:40px;object-fit:contain}
+.fn-mahjong-host .meld-top .fnm-nuki-tile{transform:rotate(180deg)}
+.fn-mahjong-host .meld-left .fnm-nuki-tile{transform:rotate(90deg)}
+.fn-mahjong-host .meld-right .fnm-nuki-tile{transform:rotate(-90deg)}
