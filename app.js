@@ -450,7 +450,7 @@ function updateBetSlider(v){
   const slider=$("bet");if(slider){const min=Number(slider.min),max=Number(slider.max);const pct=max>min?((n-min)/(max-min))*100:100;slider.style.setProperty("--bet-progress",pct+"%")}
 }
 function scrollToGames(){$("games").scrollIntoView()}
-function toggleSound(){S.sound=!S.sound;$("sound").textContent=S.sound?"🔊":"🔇";if(S.sound)sfx("win");save()}
+function toggleSound(){S.sound=!S.sound;$("sound").textContent=S.sound?"🔊":"🔇";if(S.sound)sfx("win");window.FN_SAVE_SOUND_PREF?.(S.sound);save()}
 
 function renderLotteryHistory(){
  const el=$("lotteryHistory");if(!el)return;
@@ -1633,7 +1633,16 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
   let FN_SERVER_PROFILE_READY=false;
   let FN_SERVER_OWNED_FRAMES=new Set(BASE_FRAMES);
   function prof(){try{return Object.assign({},defaultProfile,JSON.parse(localStorage.getItem(profileKey)||'{}'))}catch(e){return Object.assign({},defaultProfile)}}
-  function saveProf(x){localStorage.setItem(profileKey,JSON.stringify(x))}
+  function saveProf(x){localStorage.setItem(profileKey,JSON.stringify(x));applyPrefs(x)}
+  // 保存した設定を実際の動作に反映する
+  function applyPrefs(x){
+    S.sound=x.sound!==false;localStorage.setItem(KEY,JSON.stringify(S));
+    const b=document.getElementById('sound');if(b)b.textContent=S.sound?'🔊':'🔇';
+    document.documentElement.classList.toggle('fn-reduced-motion',!!x.reducedMotion);
+  }
+  window.FN_SAVE_SOUND_PREF=on=>saveProf(Object.assign(prof(),{sound:on,pending:prof().name}));
+  document.addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent='.fn-reduced-motion *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}';document.head.appendChild(st);applyPrefs(prof())});
+  const settingsBody=x=>JSON.stringify({icon:x.icon,frame:x.frame,language:x.language,sound:x.sound,notifications:x.notifications,onlineStatus:x.onlineStatus,reducedMotion:x.reducedMotion});
   function isSpecialFrame(frame){return frame==='early_access'||frame==='admin'}
   function frameAllowed(frame){return BASE_FRAMES.includes(frame)||(FN_SERVER_PROFILE_READY&&FN_SERVER_OWNED_FRAMES.has(frame))}
   function frameAsset(frame){return frame==='early_access'?'assets/images/early_access_frame.png':frame==='admin'?'assets/images/admin_frame.png':''}
@@ -1665,6 +1674,8 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
     const tok=role==='admin'?(localStorage.getItem('FN_ADMIN_TOKEN')||''):(localStorage.getItem('FN_PLAYER_TOKEN')||'');
     FN_SERVER_PROFILE_READY=false;FN_SERVER_OWNED_FRAMES=new Set(BASE_FRAMES);renderProfile();
     try{
+      const local=prof();
+      if(local.pending&&local.pending===local.name){await window.FN_API_REQUEST('/profile/settings',{method:'POST',body:settingsBody(local)},tok);delete local.pending;saveProf(local)}
       const d=await window.FN_API_REQUEST('/profile/settings',{},tok);
       if(d.settings){FN_SERVER_OWNED_FRAMES=new Set([...BASE_FRAMES,...(Array.isArray(d.settings.ownedFrames)?d.settings.ownedFrames:[])]);FN_SERVER_PROFILE_READY=true;
         const x=Object.assign({},prof(),d.settings);if(!frameAllowed(x.frame))x.frame='classic';delete x.ownedFrames;saveProf(x);renderProfile();}
@@ -1703,7 +1714,7 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
       const x=prof();
       p.innerHTML='<h2>PROFILE & SETTINGS</h2><label>PLAYER NAME</label><input id="pname" maxlength="16" value="'+esc(x.name)+'" readonly><div class="fn-setting-grid"><label>ICON<select id="picon"><option>♠</option><option>♦</option><option>♣</option><option>♥</option><option>★</option><option>◆</option><option>●</option><option>♛</option></select></label><label>FRAME<select id="pframe"><option value="classic">CLASSIC</option><option value="gold">GOLD</option><option value="silver">SILVER</option><option value="neon">NEON</option><option value="royal">ROYAL</option></select></label><label>LANGUAGE<select id="plang"><option value="ja">日本語</option><option value="en">English</option></select></label></div><label class="fn-check"><input id="psound" type="checkbox"> SOUND</label><label class="fn-check"><input id="pnotify" type="checkbox"> NOTIFICATIONS</label><label class="fn-check"><input id="ponline" type="checkbox"> SHOW ONLINE STATUS</label><label class="fn-check"><input id="pmotion" type="checkbox"> REDUCED MOTION</label><div class="socialActions"><button class="primary" id="saveP">SAVE SETTINGS</button><button id="closeP">CLOSE</button></div><div id="profileStatus"></div>';
       const sel=document.getElementById('pframe');if(FN_SERVER_PROFILE_READY&&FN_SERVER_OWNED_FRAMES.has('early_access')){const o=document.createElement('option');o.value='early_access';o.textContent='EARLY ACCESS';sel.appendChild(o)}if(FN_SERVER_PROFILE_READY&&FN_SERVER_OWNED_FRAMES.has('admin')){const o=document.createElement('option');o.value='admin';o.textContent='ADMIN FRAME';sel.appendChild(o)}document.getElementById('picon').value=x.icon||'♠';document.getElementById('pframe').value=frameAllowed(x.frame)?x.frame:'classic';document.getElementById('plang').value=x.language||'ja';document.getElementById('psound').checked=x.sound!==false;document.getElementById('pnotify').checked=x.notifications!==false;document.getElementById('ponline').checked=x.onlineStatus!==false;document.getElementById('pmotion').checked=!!x.reducedMotion;
-      document.getElementById('saveP').onclick=async()=>{x.icon=document.getElementById('picon').value;const requestedFrame=document.getElementById('pframe').value;x.frame=frameAllowed(requestedFrame)?requestedFrame:'classic';x.language=document.getElementById('plang').value;x.sound=document.getElementById('psound').checked;x.notifications=document.getElementById('pnotify').checked;x.onlineStatus=document.getElementById('ponline').checked;x.reducedMotion=document.getElementById('pmotion').checked;saveProf(x);renderProfile();try{const tok=(window.__FN_AUTH_ROLE==='admin'?(localStorage.getItem('FN_ADMIN_TOKEN')||''):(localStorage.getItem('FN_PLAYER_TOKEN')||''));await window.FN_API_REQUEST('/profile/settings',{method:'POST',body:JSON.stringify({icon:x.icon,frame:x.frame,language:x.language,sound:x.sound,notifications:x.notifications,onlineStatus:x.onlineStatus,reducedMotion:x.reducedMotion})},tok);document.getElementById('profileStatus').textContent='SAVED TO SERVER'}catch(e){document.getElementById('profileStatus').textContent='SERVER SAVE FAILED'} };
+      document.getElementById('saveP').onclick=async()=>{x.icon=document.getElementById('picon').value;const requestedFrame=document.getElementById('pframe').value;x.frame=frameAllowed(requestedFrame)?requestedFrame:'classic';x.language=document.getElementById('plang').value;x.sound=document.getElementById('psound').checked;x.notifications=document.getElementById('pnotify').checked;x.onlineStatus=document.getElementById('ponline').checked;x.reducedMotion=document.getElementById('pmotion').checked;const oldLang=prof().language;x.pending=x.name;saveProf(x);renderProfile();try{const tok=(window.__FN_AUTH_ROLE==='admin'?(localStorage.getItem('FN_ADMIN_TOKEN')||''):(localStorage.getItem('FN_PLAYER_TOKEN')||''));await window.FN_API_REQUEST('/profile/settings',{method:'POST',body:JSON.stringify({icon:x.icon,frame:x.frame,language:x.language,sound:x.sound,notifications:x.notifications,onlineStatus:x.onlineStatus,reducedMotion:x.reducedMotion})},tok);delete x.pending;saveProf(x);document.getElementById('profileStatus').textContent='SAVED TO SERVER';if(x.language!==oldLang)location.reload()}catch(e){document.getElementById('profileStatus').textContent='SERVER SAVE FAILED'} };
       document.getElementById('closeP').onclick=()=>o.classList.add('hidden');
       if(window.__FN_AUTH_ROLE==='player'){const pw=document.createElement('button');pw.textContent='パスワード変更';pw.onclick=async()=>{const current=prompt('現在のパスワード');if(!current)return;const next=prompt('新しいパスワード（8文字以上）');if(!next)return;try{await fnApi('/player/password',{method:'POST',body:JSON.stringify({current,next})});alert('変更しました')}catch(e){alert(e.message)}};p.appendChild(pw)}
     }else if(type==='friends'){

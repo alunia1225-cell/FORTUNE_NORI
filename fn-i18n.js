@@ -12,8 +12,6 @@ function walk(root){
 }
 document.addEventListener('DOMContentLoaded',()=>{
   const current=lang();document.documentElement.lang=current;
-  // 言語を保存したら再読み込みして反映
-  document.addEventListener('click',e=>{if(e.target.id==='saveP')setTimeout(()=>{if(lang()!==current)location.reload()},800)});
   if(current!=='ja')return;
   walk(document.body);
   observer=new MutationObserver(list=>{for(const m of list)for(const n of m.addedNodes){if(n.nodeType===1)walk(n);else if(n.nodeType===3&&n.parentElement)walk(n.parentElement)}});
