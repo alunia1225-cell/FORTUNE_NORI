@@ -38,15 +38,7 @@ function fnPlayerId(){
   return id;
 }
 async function fnEnsureOnlinePlayer(){
-  if(!FN_API_URL)return false;
-  try{
-    const d=await fnApi("/player/session",{method:"POST",body:JSON.stringify({playerId:fnPlayerId(),name:(window.__FN_PROFILE_NAME||"PLAYER")})});
-    FN_PLAYER_TOKEN=d.token; localStorage.setItem("FN_PLAYER_TOKEN",FN_PLAYER_TOKEN);
-    FN_SERVER_PLAYER_ID=d.playerId; localStorage.setItem("FN_SERVER_PLAYER_ID",d.playerId);
-    FN_SERVER_BALANCE=Number(d.balance);
-    S.coins=FN_SERVER_BALANCE; localStorage.setItem(KEY,JSON.stringify(S)); render();
-    return true;
-  }catch(e){debugLog("WARN","ONLINE BALANCE OFFLINE",{error:String(e)});return false}
+  return !!FN_PLAYER_TOKEN&&await fnSyncServerBalance();
 }
 async function fnSyncServerBalance(){
   if(!FN_API_URL||FN_SERVER_SYNCING)return false;
@@ -71,7 +63,7 @@ async function fnCommitBalanceDelta(delta, reason){
   try{
     const txId=(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random());
     const d=await fnApi("/player/adjust",{method:"POST",body:JSON.stringify({delta,reason:String(reason||"GAME").slice(0,80),txId})});
-    FN_SERVER_BALANCE=Number(d.balance); S.coins=FN_SERVER_BALANCE; return true;
+    if(FN_PENDING<=1){FN_SERVER_BALANCE=Number(d.balance); S.coins=FN_SERVER_BALANCE;} return true;
   }catch(e){debugLog("ERROR","ONLINE BALANCE COMMIT FAILED",{error:String(e),delta,reason});await fnSyncServerBalance();return false}
 }
 window.__GB_DEBUG_LINES=window.__GB_DEBUG_LINES||[];
@@ -348,13 +340,14 @@ function pokerCard(c){return `<div class="poker-card">${c.r}${c.s}</div>`}
 function flipHeroCard(i){H.heroRevealed[i]=!H.heroRevealed[i];sfx("card");hRender()}
 function toggleHandFocus(){document.querySelector(".compact-poker").classList.toggle("hand-focused")}
 function pokerCut(t){const e=$("hcut");if(!e)return;e.textContent=t;e.classList.remove("hidden");void e.offsetWidth;e.classList.add("show");setTimeout(()=>e.classList.add("hidden"),900)}
-let FN_SAVE_CHAIN=Promise.resolve();
+let FN_SAVE_CHAIN=Promise.resolve(),FN_PENDING=0;
 function save(){
   const previous=Number.isFinite(Number(FN_SERVER_BALANCE))?Number(FN_SERVER_BALANCE):null;
   const current=Number(S.coins)||0;
   localStorage.setItem(KEY,JSON.stringify(S)); render();
   if(FN_API_URL&&FN_PLAYER_TOKEN&&previous!==null&&current!==previous){
-    const delta=current-previous; FN_SAVE_CHAIN=FN_SAVE_CHAIN.then(()=>fnCommitBalanceDelta(delta,"GAME")).then(()=>{FN_SERVER_BALANCE=Number(S.coins)}).catch(()=>{});
+    const delta=current-previous; FN_SERVER_BALANCE=current; FN_PENDING++;
+    FN_SAVE_CHAIN=FN_SAVE_CHAIN.then(()=>fnCommitBalanceDelta(delta,"GAME")).catch(()=>{}).finally(()=>{FN_PENDING--});
   }
 }
 function fmt(n){return Math.floor(n).toLocaleString()}
@@ -554,6 +547,19 @@ async function buy(name,cost,chipQty=0){
   }
 }
 function exchangeMahjongPoints(points,coins){points=Math.floor(Number(points)||0);coins=Math.floor(Number(coins)||0);const current=getMahjongPoints(),res=$('res');if(!points||!coins)return false;if(current<points){if(res)res.textContent='NOT ENOUGH MAHJONG POINTS';return false}setMahjongPoints(current-points);S.coins+=coins;S.history.unshift({g:'MAHJONG EXCHANGE',net:coins,t:new Date().toLocaleTimeString()});S.history=S.history.slice(0,20);save();if(res)res.textContent=`EXCHANGED ${fmt(points)} PT → +${fmt(coins)} COIN`;sfx('win');const sp=$('shopPoints');if(sp)sp.textContent=fmt(getMahjongPoints());return true}
+let FN_BUYING=false;
+async function buyMahjongPoints(points){
+  const cost=points/2,res=$('res');
+  if(FN_BUYING||S.coins<cost){if(res&&!FN_BUYING)res.textContent='コインが足りません';return}
+  FN_BUYING=true;
+  try{
+    await FN_SAVE_CHAIN;
+    if(FN_API_URL&&FN_PLAYER_TOKEN){if(!await fnCommitBalanceDelta(-cost,'MAHJONG POINT BUY'))return}
+    else S.coins-=cost;
+    setMahjongPoints(getMahjongPoints()+points);localStorage.setItem(KEY,JSON.stringify(S));render();
+    const sp=$('shopPoints');if(sp)sp.textContent=fmt(getMahjongPoints());if(res)res.textContent=`${fmt(points)} PT を購入しました`;
+  }finally{FN_BUYING=false}
+}
 const games={
 mahjong(){ if(typeof window.FN_MAHJONG_START!=="function") throw new Error("MAHJONG module unavailable"); window.FN_MAHJONG_START(); },
 slot(){
@@ -747,8 +753,9 @@ multiplier(){
 daily(){$("gameBody").innerHTML=`<p id="rewardStatus">CHECKING…</p><p>Every 5 hours: <b>+5,000 COIN</b></p><button id="claim5hBtn" onclick="daily()">CLAIM 5,000</button><div id="res" class="result"></div>`;loadReward5h().then(d=>{const st=$("rewardStatus"),btn=$("claim5hBtn");if(!d)return;if(d.claimable){st.textContent='VAULT READY';btn.disabled=false}else{st.textContent='VAULT LOCKED • NEXT CLAIM '+new Date(d.nextClaimAt).toLocaleString('ja-JP');btn.disabled=true}})} ,
 shop(){
  const points=getMahjongPoints(),isAdmin=window.__FN_AUTH_ROLE==='admin';
- $('gameBody').innerHTML=`<div class="shop-head"><small>FORTUNE NOIR / SHOP</small><h2>SHOP</h2><p>REWARDS • CHIPS • MAHJONG EXCHANGE</p></div><section class="shop-section shop-reward"><div class="shop-section-head"><span><b>5H VAULT</b><small>CLAIMABLE EVERY 5 HOURS</small></span><strong>+5,000</strong></div><div id="shopRewardStatus" class="shop-status">CHECKING…</div><button id="shopClaim5h" class="shop-gold-btn" ${isAdmin?'disabled':''}>CLAIM +5,000 COIN</button></section><section class="shop-section"><div class="shop-section-head"><span><b>CHIP BANK</b><small>CHIPS / BALANCE</small></span><strong><span id="shopChipCount">${fmt(S.chips||0)}</span> CHIP / <span id="shopBalance">${fmt(S.coins)}</span> COIN</strong></div><div class="chip-bank"><button onclick="buy('100 CHIP STACK',100,100)">+100</button><button onclick="buy('500 CHIP STACK',500,500)">+500</button><button onclick="buy('1,000 CHIP STACK',1000,1000)">+1,000</button></div></section><section class="shop-section mahjong-exchange"><div class="shop-section-head"><span><b>MAHJONG POINT STICKS</b><small>EXCHANGE POINTS FOR BALANCE</small></span><strong><span id="shopPoints">${fmt(points)}</span> PT</strong></div><div class="exchange-grid"><button data-exchange-points="1000" data-exchange-coins="500"><span>1,000 PT</span><b>→ 500 COIN</b></button><button data-exchange-points="10000" data-exchange-coins="5000"><span>10,000 PT</span><b>→ 5,000 COIN</b></button></div><div class="shop-note">MAHJONG POINTS are separate from COIN balance.</div></section><div id="res" class="result">READY</div>`;
+ $('gameBody').innerHTML=`<div class="shop-head"><small>FORTUNE NOIR / SHOP</small><h2>SHOP</h2><p>REWARDS • CHIPS • MAHJONG EXCHANGE</p></div><section class="shop-section shop-reward"><div class="shop-section-head"><span><b>5H VAULT</b><small>CLAIMABLE EVERY 5 HOURS</small></span><strong>+5,000</strong></div><div id="shopRewardStatus" class="shop-status">CHECKING…</div><button id="shopClaim5h" class="shop-gold-btn" ${isAdmin?'disabled':''}>CLAIM +5,000 COIN</button></section><section class="shop-section"><div class="shop-section-head"><span><b>CHIP BANK</b><small>CHIPS / BALANCE</small></span><strong><span id="shopChipCount">${fmt(S.chips||0)}</span> CHIP / <span id="shopBalance">${fmt(S.coins)}</span> COIN</strong></div><div class="chip-bank"><button onclick="buy('100 CHIP STACK',100,100)">+100</button><button onclick="buy('500 CHIP STACK',500,500)">+500</button><button onclick="buy('1,000 CHIP STACK',1000,1000)">+1,000</button></div></section><section class="shop-section mahjong-exchange"><div class="shop-section-head"><span><b>MAHJONG POINT STICKS</b><small>EXCHANGE POINTS FOR BALANCE</small></span><strong><span id="shopPoints">${fmt(points)}</span> PT</strong></div><div class="exchange-grid"><button data-buy-points="1000"><span>500 COIN</span><b>→ 1,000 PT 購入</b></button><button data-buy-points="10000"><span>5,000 COIN</span><b>→ 10,000 PT 購入</b></button><button data-exchange-points="1000" data-exchange-coins="500"><span>1,000 PT</span><b>→ 500 COIN</b></button><button data-exchange-points="10000" data-exchange-coins="5000"><span>10,000 PT</span><b>→ 5,000 COIN</b></button></div><div class="shop-note">MAHJONG POINTS are separate from COIN balance.</div></section><div id="res" class="result">READY</div>`;
  const claim=$('shopClaim5h');if(claim){if(isAdmin){$('shopRewardStatus').textContent='ADMIN ACCOUNT • PLAYER REWARD ONLY'}else loadReward5h().then(d=>{const st=$('shopRewardStatus');if(!d){st.textContent='REWARD STATUS UNAVAILABLE';return}if(d.claimable){st.textContent='VAULT READY';claim.disabled=false}else{st.textContent='VAULT LOCKED • NEXT '+new Date(d.nextClaimAt).toLocaleString('ja-JP');claim.disabled=true}});claim.onclick=async()=>{claim.disabled=true;try{const d=await fnApi('/rewards/5h',{method:'POST'});if(d.balance!==undefined){FN_SERVER_BALANCE=Number(d.balance);S.coins=FN_SERVER_BALANCE;localStorage.setItem(KEY,JSON.stringify(S));render()}$('shopRewardStatus').textContent='VAULT CLAIMED';$('res').textContent='CLAIMED +5,000';refreshShopRewardBadge();sfx('win')}catch(e){$('res').textContent=e.message==='REWARD_COOLDOWN'?'VAULT LOCKED':'FAILED: '+(e.message||e);if(e.data?.nextClaimAt)$('shopRewardStatus').textContent='VAULT LOCKED • NEXT '+new Date(e.data.nextClaimAt).toLocaleString('ja-JP')}}}
+ document.querySelectorAll('[data-buy-points]').forEach(btn=>btn.onclick=()=>buyMahjongPoints(Number(btn.dataset.buyPoints)));
  document.querySelectorAll('[data-exchange-points]').forEach(btn=>btn.onclick=()=>exchangeMahjongPoints(Number(btn.dataset.exchangePoints),Number(btn.dataset.exchangeCoins)));
 }
 };
@@ -1592,10 +1599,11 @@ window.addEventListener('fn-auth-changed',e=>{if(e.detail?.role==='admin')setTim
   }
   async function players(){
     content().innerHTML='<div class="fn-admin-row"><input id="fnPlayerSearch" placeholder="PLAYER ID / NAME"><button id="fnPlayerSearchBtn">SEARCH</button></div><div id="fnPlayersList"></div>';
-    const load=async()=>{const q=content().querySelector('#fnPlayerSearch').value.trim();try{const d=await apiAdmin('/admin/players?'+new URLSearchParams({q}));content().querySelector('#fnPlayersList').innerHTML=(d.players||[]).map(x=>`<button class="fn-player-row" data-pid="${x.player_id}"><span>${x.name}</span><small>${x.player_id}</small><b>${Number(x.balance).toLocaleString('ja-JP')}</b></button>`).join('')||'<div class="fn-admin-note">NO PLAYERS</div>';content().querySelectorAll('.fn-player-row').forEach(b=>b.onclick=()=>playerDetail(b.dataset.pid))}catch(e){content().querySelector('#fnPlayersList').textContent='FAILED: '+e.message}};
+    const load=async()=>{const q=content().querySelector('#fnPlayerSearch').value.trim();try{const d=await apiAdmin('/admin/players?'+new URLSearchParams({q}));content().querySelector('#fnPlayersList').innerHTML=(d.players||[]).map(x=>`<button class="fn-player-row" data-pid="${x.player_id}"><span>${fnEsc(x.name)}</span><small>${x.player_id}</small><b>${Number(x.balance).toLocaleString('ja-JP')}</b></button>`).join('')||'<div class="fn-admin-note">NO PLAYERS</div>';content().querySelectorAll('.fn-player-row').forEach(b=>b.onclick=()=>playerDetail(b.dataset.pid))}catch(e){content().querySelector('#fnPlayersList').textContent='FAILED: '+e.message}};
     content().querySelector('#fnPlayerSearchBtn').onclick=load; content().querySelector('#fnPlayerSearch').onkeydown=e=>{if(e.key==='Enter')load()}; load();
   }
-  async function playerDetail(pid){try{const d=await apiAdmin('/admin/player?'+new URLSearchParams({playerId:pid}));content().innerHTML=`<button id="fnBackPlayers">← PLAYERS</button><h3>${d.player.name}</h3><div class="fn-admin-note">${d.player.player_id}<br>BALANCE: ${Number(d.player.balance).toLocaleString('ja-JP')}<br>STATUS: ${d.player.status||'active'}</div><div class="fn-admin-actions"><button id="fnFreeze">${d.player.status==='frozen'?'UNFREEZE':'FREEZE'}</button><button id="fnForceLogout">FORCE LOGOUT</button><button id="fnDeletePlayer" class="danger">DELETE PLAYER</button></div><div class="fn-admin-table">${(d.transactions||[]).map(x=>`<div><span>${new Date(x.created_at).toLocaleString('ja-JP')}</span><b>${x.delta>0?'+':''}${x.delta}</b><small>${x.reason||''}</small></div>`).join('')||'NO TRANSACTIONS'}</div>`;content().querySelector('#fnBackPlayers').onclick=players;content().querySelector('#fnFreeze').onclick=async()=>{try{await apiAdmin('/admin/player/status',{method:'POST',body:JSON.stringify({playerId:pid,status:d.player.status==='frozen'?'active':'frozen'})});playerDetail(pid)}catch(e){alert(e.message)}};content().querySelector('#fnForceLogout').onclick=async()=>{try{await apiAdmin('/admin/player/logout',{method:'POST',body:JSON.stringify({playerId:pid})});content().querySelector('#fnForceLogout').textContent='LOGGED OUT'}catch(e){alert(e.message)}};const del=content().querySelector('#fnDeletePlayer');if(del){del.onclick=async()=>{if(pid==='391x'){alert('391x cannot be deleted');return}if(!confirm('DELETE PLAYER '+d.player.name+'?\nThis permanently removes the account and related social/session data.'))return;try{await apiAdmin('/admin/player/delete',{method:'POST',body:JSON.stringify({playerId:pid})});players()}catch(e){alert('DELETE FAILED: '+(e.message||e))}}}}catch(e){content().innerHTML='FAILED: '+e.message}}
+  function fnEsc(v){return String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}
+  async function playerDetail(pid){try{const d=await apiAdmin('/admin/player?'+new URLSearchParams({playerId:pid}));content().innerHTML=`<button id="fnBackPlayers">← PLAYERS</button><h3>${fnEsc(d.player.name)}</h3><div class="fn-admin-note">${d.player.player_id}<br>BALANCE: ${Number(d.player.balance).toLocaleString('ja-JP')}<br>STATUS: ${d.player.status||'active'}</div><div class="fn-admin-actions"><button id="fnFreeze">${d.player.status==='frozen'?'UNFREEZE':'FREEZE'}</button><button id="fnForceLogout">FORCE LOGOUT</button><button id="fnResetPw">仮パスワード発行</button><button id="fnDeletePlayer" class="danger">DELETE PLAYER</button></div><div class="fn-admin-table">${(d.transactions||[]).map(x=>`<div><span>${new Date(x.created_at).toLocaleString('ja-JP')}</span><b>${x.delta>0?'+':''}${x.delta}</b><small>${fnEsc(x.reason)}</small></div>`).join('')||'NO TRANSACTIONS'}</div>`;content().querySelector('#fnBackPlayers').onclick=players;content().querySelector('#fnResetPw').onclick=async()=>{try{const r=await apiAdmin('/admin/player/password',{method:'POST',body:JSON.stringify({playerId:pid})});prompt('仮パスワード（本人に伝えてください）',r.password)}catch(e){alert(e.message)}};content().querySelector('#fnFreeze').onclick=async()=>{try{await apiAdmin('/admin/player/status',{method:'POST',body:JSON.stringify({playerId:pid,status:d.player.status==='frozen'?'active':'frozen'})});playerDetail(pid)}catch(e){alert(e.message)}};content().querySelector('#fnForceLogout').onclick=async()=>{try{await apiAdmin('/admin/player/logout',{method:'POST',body:JSON.stringify({playerId:pid})});content().querySelector('#fnForceLogout').textContent='LOGGED OUT'}catch(e){alert(e.message)}};const del=content().querySelector('#fnDeletePlayer');if(del){del.onclick=async()=>{if(pid==='391x'){alert('391x cannot be deleted');return}if(!confirm('DELETE PLAYER '+d.player.name+'?\nThis permanently removes the account and related social/session data.'))return;try{await apiAdmin('/admin/player/delete',{method:'POST',body:JSON.stringify({playerId:pid})});players()}catch(e){alert('DELETE FAILED: '+(e.message||e))}}}}catch(e){content().innerHTML='FAILED: '+e.message}}
   async function balance(){
     content().innerHTML='<h3>BALANCE CONTROL</h3><label>PLAYER NAME / ID</label><input id="fnAdminPlayer" placeholder="PLAYER NAME or PLAYER ID"><label>AMOUNT</label><input id="fnAdminAmount" type="number" step="1" placeholder="10000"><label>NOTE</label><input id="fnAdminNote" maxlength="120" placeholder="ADMIN GRANT"><div class="fn-admin-presets"><button data-a="1000">+1,000</button><button data-a="10000">+10,000</button><button data-a="50000">+50,000</button><button data-a="-1000">-1,000</button></div><button class="fn-admin-grant" id="fnAdminGrant">APPLY BALANCE</button><div id="fnAdminBalance"></div>';
     content().querySelectorAll('.fn-admin-presets button').forEach(b=>b.onclick=()=>content().querySelector('#fnAdminAmount').value=b.dataset.a);content().querySelector('#fnAdminGrant').onclick=grant;
@@ -1697,6 +1705,7 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
       const sel=document.getElementById('pframe');if(FN_SERVER_PROFILE_READY&&FN_SERVER_OWNED_FRAMES.has('early_access')){const o=document.createElement('option');o.value='early_access';o.textContent='EARLY ACCESS';sel.appendChild(o)}if(FN_SERVER_PROFILE_READY&&FN_SERVER_OWNED_FRAMES.has('admin')){const o=document.createElement('option');o.value='admin';o.textContent='ADMIN FRAME';sel.appendChild(o)}document.getElementById('picon').value=x.icon||'♠';document.getElementById('pframe').value=frameAllowed(x.frame)?x.frame:'classic';document.getElementById('plang').value=x.language||'ja';document.getElementById('psound').checked=x.sound!==false;document.getElementById('pnotify').checked=x.notifications!==false;document.getElementById('ponline').checked=x.onlineStatus!==false;document.getElementById('pmotion').checked=!!x.reducedMotion;
       document.getElementById('saveP').onclick=async()=>{x.icon=document.getElementById('picon').value;const requestedFrame=document.getElementById('pframe').value;x.frame=frameAllowed(requestedFrame)?requestedFrame:'classic';x.language=document.getElementById('plang').value;x.sound=document.getElementById('psound').checked;x.notifications=document.getElementById('pnotify').checked;x.onlineStatus=document.getElementById('ponline').checked;x.reducedMotion=document.getElementById('pmotion').checked;saveProf(x);renderProfile();try{const tok=(window.__FN_AUTH_ROLE==='admin'?(localStorage.getItem('FN_ADMIN_TOKEN')||''):(localStorage.getItem('FN_PLAYER_TOKEN')||''));await window.FN_API_REQUEST('/profile/settings',{method:'POST',body:JSON.stringify({icon:x.icon,frame:x.frame,language:x.language,sound:x.sound,notifications:x.notifications,onlineStatus:x.onlineStatus,reducedMotion:x.reducedMotion})},tok);document.getElementById('profileStatus').textContent='SAVED TO SERVER'}catch(e){document.getElementById('profileStatus').textContent='SERVER SAVE FAILED'} };
       document.getElementById('closeP').onclick=()=>o.classList.add('hidden');
+      if(window.__FN_AUTH_ROLE==='player'){const pw=document.createElement('button');pw.textContent='パスワード変更';pw.onclick=async()=>{const current=prompt('現在のパスワード');if(!current)return;const next=prompt('新しいパスワード（8文字以上）');if(!next)return;try{await fnApi('/player/password',{method:'POST',body:JSON.stringify({current,next})});alert('変更しました')}catch(e){alert(e.message)}};p.appendChild(pw)}
     }else if(type==='friends'){
       let friends=[],requests={incoming:[],outgoing:[]};
       try{friends=(await fnApi('/friends/list')).friends||[];requests=await fnApi('/friends/requests')}catch(e){p.innerHTML='<h2>FRIENDS</h2><p>FAILED: '+esc(e.message||e)+'</p><button id="closeF">CLOSE</button>';document.getElementById('closeF').onclick=()=>o.classList.add('hidden');return}

@@ -68,11 +68,11 @@
       +'<div class="fn-login-kicker">FORTUNE NOIR / SECURE ACCESS</div>'
       +'<h1>ENTER FORTUNE NOIR</h1><p class="fn-login-sub">Player names are saved on the server.</p>'
       +'<label>PLAYER NAME</label><input id="fnLoginName" maxlength="16" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="PLAYER">'
-      +'<div id="fnAdminPasswordWrap" class="fn-admin-password-wrap" hidden><label>ADMIN PASSWORD</label><div class="fn-password-row"><input id="fnLoginPassword" type="password" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="••••••••"><button id="fnShowPassword" type="button">SHOW</button></div></div>'
+      +'<div id="fnAdminPasswordWrap" class="fn-admin-password-wrap"><label>PASSWORD（新規登録は8文字以上）</label><div class="fn-password-row"><input id="fnLoginPassword" type="password" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="••••••••"><button id="fnShowPassword" type="button">SHOW</button></div></div>'
       +'<button id="fnLoginButton" type="button">ENTER</button><div id="fnLoginStatus">NAME REGISTRATION READY</div></div>';
     document.body.appendChild(o);
     const n=$('fnLoginName'),p=$('fnLoginPassword'),b=$('fnLoginButton'),sp=$('fnShowPassword'),wrap=$('fnAdminPasswordWrap');
-    const syncAdminField=()=>{const isAdmin=n.value.trim().toLowerCase()===ADMIN_ID.toLowerCase();wrap.hidden=!isAdmin;if(!isAdmin){p.value='';p.type='password';if(sp)sp.textContent='SHOW';} b.textContent=isAdmin?'VERIFY ADMIN':'ENTER';};
+    const syncAdminField=()=>{b.textContent=n.value.trim().toLowerCase()===ADMIN_ID.toLowerCase()?'VERIFY ADMIN':'ENTER';};
     n.addEventListener('input',()=>{n.classList.remove('fn-auth-invalid');syncAdminField()}); n.addEventListener('change',syncAdminField); syncAdminField();
     sp?.addEventListener('click',()=>{p.type=p.type==='password'?'text':'password';sp.textContent=p.type==='password'?'SHOW':'HIDE';});
     b.addEventListener('click',()=>login(n.value,p.value));
@@ -97,7 +97,7 @@
         window.FN_ADMIN_TOKEN=d.token; localStorage.setItem(K.admin,d.token); localStorage.removeItem(K.player); localStorage.setItem(K.role,'admin'); localStorage.setItem(K.name,ADMIN_ID);
         setRole('admin',ADMIN_ID); hideLogin(); status.textContent='ADMIN AUTHENTICATED'; return true;
       }
-      const d=await api('/player/session',{method:'POST',body:JSON.stringify({name})});
+      const d=await api('/player/session',{method:'POST',body:JSON.stringify({name,password:pass})});
       if(!d.token) throw new Error('INVALID_PLAYER_RESPONSE');
       localStorage.setItem(K.player,d.token); localStorage.removeItem(K.admin); localStorage.setItem(K.role,'player'); localStorage.setItem(K.name,d.name||name); localStorage.setItem(K.pid,String(d.playerId||''));
       setRole('player',name); hideLogin(); status.textContent='PLAYER AUTHENTICATED'; return true;
@@ -106,8 +106,11 @@
         status.textContent='このプレイヤー名は既に使用されています';
         nameInput?.classList.add('fn-auth-invalid');
         nameInput?.focus();
+      }else if(e.message==='PASSWORD_SETUP_REQUIRED'){status.textContent='パスワード未設定です。管理者に仮パスワードを発行してもらってください';
+      }else if(e.message==='INVALID_CREDENTIALS'&&name.toLowerCase()!==ADMIN_ID.toLowerCase()){status.textContent='名前かパスワードが違います';
+      }else if(e.message==='PASSWORD_TOO_SHORT'){status.textContent='パスワードは8文字以上にしてください';
       }else if(name.toLowerCase()===ADMIN_ID.toLowerCase()){
-        status.textContent='LOGIN FAILED ['+(e.status||'NETWORK')+'] '+(e.message||'UNKNOWN_ERROR')+' — RAW PASSWORD LENGTH '+pass.length;
+        status.textContent='LOGIN FAILED ['+(e.status||'NETWORK')+'] '+(e.message||'UNKNOWN_ERROR');
       }else if(String(e.message||'').toUpperCase()==='RESERVED_PLAYER_NAME'){
         status.textContent='このプレイヤー名は使用できません';
         nameInput?.classList.add('fn-auth-invalid');
@@ -140,18 +143,8 @@
     b.addEventListener('click',e=>{ if(window.__FN_AUTHENTICATED)return; e.preventDefault(); e.stopImmediatePropagation(); showLogin(); },true);
     b.addEventListener('touchend',e=>{ if(window.__FN_AUTHENTICATED)return; e.preventDefault(); e.stopImmediatePropagation(); showLogin(); },true);
   }
-  async function refreshPlayerSession(name){
-    const clean=String(name||'').trim();
-    if(!clean || clean.toLowerCase()===ADMIN_ID.toLowerCase())throw new Error('INVALID_PLAYER_SESSION');
-    const d=await api('/player/session',{method:'POST',body:JSON.stringify({name:clean})});
-    if(!d.token)throw new Error('INVALID_PLAYER_RESPONSE');
-    localStorage.setItem(K.player,d.token);
-    localStorage.setItem(K.pid,String(d.playerId||''));
-    localStorage.setItem(K.name,d.name||clean);
-    localStorage.setItem(K.role,'player');
-    window.__FN_AUTH_ROLE='player'; window.__FN_AUTHENTICATED=true;
-    return d;
-  }
+  // パスワード無しの自動再ログインはしない。ログイン画面に戻す
+  async function refreshPlayerSession(){localStorage.removeItem(K.player);setRole('','');showLogin();throw new Error('LOGIN_REQUIRED')}
   window.FN_REFRESH_PLAYER_SESSION=refreshPlayerSession;
   window.FN_API_REQUEST=api; window.FN_AUTH_LOGIN=login; window.FN_AUTH_RESTORE=restore; window.FN_AUTH_LOGOUT=async()=>{const pt=localStorage.getItem(K.player)||'';try{if(pt)await api('/auth/logout',{method:'POST'},pt)}catch(_){} [K.player,K.admin,K.role,K.name,K.pid].forEach(k=>localStorage.removeItem(k));window.FN_ADMIN_TOKEN='';window.__FN_AUTH_ROLE='';window.__FN_AUTHENTICATED=false;enforceDebug();showLogin();}; window.FN_AUTH_ROLE=()=>window.__FN_AUTH_ROLE; window.FN_AUTHENTICATED=()=>window.__FN_AUTHENTICATED===true;
 
