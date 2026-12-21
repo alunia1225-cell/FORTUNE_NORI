@@ -48,6 +48,7 @@ function imageTile(t,cls='',extra=''){return `<img class="fnm-tile ${cls}" src="
 function backTile(cls=''){return `<span class="fnm-back ${cls}" aria-hidden="true"></span>`}
 function removeTiles(hand,targets){const src=hand.slice();for(const wanted of targets){const i=src.findIndex(x=>tileBase(x)===tileBase(wanted));if(i<0)return null;src.splice(i,1)}return src}
 function takeMatching(hand,target,n){const out=[];for(const t of hand)if(tileBase(t)===tileBase(target)){out.push(t);if(out.length===n)break}return out}
+const viewOf=(seat,count)=>count===3&&seat===2?3:seat;
 function calledSlot(seat,from,count=4){const d=(from-seat+count)%count;return d===count-1?0:d===Math.floor(count/2)?1:2}
 
 function decomposeStandard(tiles,needSets=4){
@@ -906,6 +907,7 @@ class MahjongUI{
             <div class="fnm-hand opp-top" id="hand2"></div>
             <div class="fnm-river river-top" id="river2"></div>
             <div class="fnm-meld meld-top" id="meld2"></div>
+            <div class="fnm-nuki fnm-nuki-2" id="nuki2"></div>
           </section>
 
           <section class="fnm-seat fnm-seat-left">
@@ -913,6 +915,7 @@ class MahjongUI{
             <div class="fnm-hand opp-left" id="hand3"></div>
             <div class="fnm-river river-left" id="river3"></div>
             <div class="fnm-meld meld-left" id="meld3"></div>
+            <div class="fnm-nuki fnm-nuki-3" id="nuki3"></div>
           </section>
 
           <section class="fnm-seat fnm-seat-right">
@@ -920,11 +923,13 @@ class MahjongUI{
             <div class="fnm-hand opp-right" id="hand1"></div>
             <div class="fnm-river river-right" id="river1"></div>
             <div class="fnm-meld meld-right" id="meld1"></div>
+            <div class="fnm-nuki fnm-nuki-1" id="nuki1"></div>
           </section>
 
           <section class="fnm-seat fnm-seat-bottom">
             <div class="fnm-river river-bottom" id="river0"></div>
             <div class="fnm-meld meld-bottom" id="meld0"></div>
+            <div class="fnm-nuki fnm-nuki-0" id="nuki0"></div>
             <div class="fnm-self-hand" id="hand0"></div>
           </section>
 
@@ -1016,14 +1021,13 @@ class MahjongUI{
     arena.style.setProperty('--viewport-height',String(h));
   }
 
-  start(mode='yonma'){
+  start(mode='yonma',prepared=null){
     cancelMahjongAudioTimers();
     this.running=true;
     this.mode=mode==='sanma'?'sanma':'yonma';
     RULES={...RULES,...(this.mode==='sanma'?RULESET_3P:RULESET_4P)};
-    this.game=new Game(this.mode);
-    this.game.reset();
-    this.game.start();
+    if(prepared)this.game=prepared;
+    else{this.game=new Game(this.mode);this.game.reset();this.game.start();}
     const root=$(this.host,'.fnm-root');if(root)root.classList.toggle('sanma',this.mode==='sanma');
     this.riichiMode=false;
     this.winEffectKey=null;
@@ -1528,7 +1532,7 @@ class MahjongUI{
     const g=this.game;
     for(let s=0;s<g.players.length;s++){
       const p=g.players[s];
-      const card=$(this.host,`#card${s}`);
+      const card=$(this.host,`#card${viewOf(s,g.players.length)}`);
       if(card){
         card.classList.toggle('active',g.current===s);
         card.classList.toggle('riichi',p.riichi);
@@ -1537,15 +1541,16 @@ class MahjongUI{
         card.querySelector('strong').textContent=fmt(p.score);
       }
 
-      const hand=$(this.host,`#hand${s}`);
-      const meld=$(this.host,`#meld${s}`);
-      const river=$(this.host,`#river${s}`);
+      const hand=$(this.host,`#hand${viewOf(s,g.players.length)}`);
+      const meld=$(this.host,`#meld${viewOf(s,g.players.length)}`);
+      const river=$(this.host,`#river${viewOf(s,g.players.length)}`);
       const seatEl=card?.closest('.fnm-seat') || hand?.closest('.fnm-seat');
       seatEl?.classList.toggle('has-melds',p.melds.length>0);
       seatEl?.style.setProperty('--meld-count',String(p.melds.length));
       seatEl?.style.setProperty('--meld-shift',`${Math.min(155,40+(p.melds.length*38))}px`);
-      meld.innerHTML=p.melds.map(m=>this.renderMeld(m,s)).join('')+
-        (p.nuki||[]).map(t=>`<span class="fnm-nuki-tile">${imageTile(t)}</span>`).join('');
+      meld.innerHTML=p.melds.map(m=>this.renderMeld(m,s)).join('');
+      const nuki=$(this.host,`#nuki${viewOf(s,g.players.length)}`);
+      if(nuki)nuki.innerHTML=(p.nuki||[]).map(t=>imageTile(t)).join('');
       river.innerHTML=p.river.map((r,i)=>{
         const pos=this.riverGridPosition(s,i);
         return `<span class="fnm-river-tile${r.riichi?' riichi-discard':''}${r.id===g.discardSerial?' last':''}" style="grid-column:${pos.col};grid-row:${pos.row}">${imageTile(r.tile)}</span>`;
@@ -1580,16 +1585,13 @@ class MahjongUI{
   riverGridPosition(s,i){
     const n=Math.min(17,Math.max(0,i));
     const row=Math.floor(n/6),col=n%6;
-    // In sanma, seat 2 is the West player opposite the user. Their discard
-    // sequence runs from screen-right to screen-left, as viewed from that seat.
-    if(this.game.mode==='sanma'&&s===2)return {col:6-col,row:row+1};
     return {col:col+1,row:row+1};
   }
 
   renderMeld(m,s){
     const raw=m.tiles.slice();
     const calledTile=m.calledTile!=null?tileBase(m.calledTile):null;
-    const calledIndex=m.type==='ankan'?-1:(m.calledAt??calledSlot(s,m.from??s,this.game.players.length));
+    const calledIndex=m.type==='ankan'?-1:(this.game.players.length===3?calledSlot(viewOf(s,3),viewOf(m.from??s,3),4):(m.calledAt??calledSlot(s,m.from??s,4)));
     const addedIndex=m.addedIndex??-1;
     let slots=raw.slice();
 
@@ -1640,9 +1642,9 @@ class MahjongUI{
 
     for(let s=0;s<g.players.length;s++){
       const p=g.players[s];
-      const item=$(this.host,`[data-center-seat="${s}"]`);
-      const w=$(this.host,`#centerWind${s}`);
-      const score=$(this.host,`#centerScore${s}`);
+      const item=$(this.host,`[data-center-seat="${viewOf(s,g.players.length)}"]`);
+      const w=$(this.host,`#centerWind${viewOf(s,g.players.length)}`);
+      const score=$(this.host,`#centerScore${viewOf(s,g.players.length)}`);
       if(item){
         item.classList.toggle('is-self',s===0);
         item.classList.toggle('is-active',g.current===s);
@@ -1650,9 +1652,9 @@ class MahjongUI{
       }
       if(w)w.textContent=WINDS[p.wind];
       if(score)score.textContent=fmt(p.score);
-      const riichi=$(this.host,`#centerRiichi${s}`);
+      const riichi=$(this.host,`#centerRiichi${viewOf(s,g.players.length)}`);
       if(riichi)riichi.hidden=!p.riichi;
-      const card=$(this.host,`#card${s}`);
+      const card=$(this.host,`#card${viewOf(s,g.players.length)}`);
       if(card){
         const badge=card.querySelector('.fnm-card-riichi');
         if(badge)badge.hidden=!p.riichi;
@@ -1680,7 +1682,7 @@ class MahjongUI{
 
     const label={pon:'ポン',chi:'チー',daiminkan:'大明槓',ankan:'暗槓',kakan:'加槓'}[ev.type]||ev.type;
     const tiles=ev.tiles.map(imageTile).join('');
-    box.className=`fnm-callcutin seat-${ev.seat}`;
+    box.className=`fnm-callcutin seat-${viewOf(ev.seat,this.game.players.length)}`;
     box.innerHTML=`<b class="fnm-call-label">${label}</b><span class="fnm-cut-tiles">${tiles}</span>`;
     box.classList.remove('hidden');
     if(this.callTimer)clearTimeout(this.callTimer);
@@ -1935,24 +1937,66 @@ class MahjongUI{
 }
 function pTxt(p){if(p.riichi)return '立直中';if(p.forbidden.length)return '牌を選んで打牌（食い替え禁止）';return '牌を選んで打牌'}
 
+let loadToken=0;
+function loadImage(src){
+  return new Promise((ok,ng)=>{
+    const img=new Image(),timer=setTimeout(()=>ng(new Error(src)),15000);
+    img.onload=()=>{clearTimeout(timer);ok()};
+    img.onerror=()=>{clearTimeout(timer);ng(new Error(src))};
+    img.src=src;
+  });
+}
+async function loadSanma(host){
+  const token=++loadToken;
+  host.innerHTML=`<section class="fnm-select-lobby fnm-loading" aria-live="polite">
+    <h2>三人麻雀</h2><p data-load-text>牌山と対局データを準備中…</p>
+    <progress data-load-bar max="1" value="0"></progress>
+    <div data-load-error hidden><button type="button" data-retry>再試行</button> <button type="button" data-back>戻る</button></div></section>`;
+  const text=$(host,'[data-load-text]'),bar=$(host,'[data-load-bar]');
+  try{
+    // 画面を一度描いてから、実データ(CPU・配牌・牌山)を生成
+    await new Promise(r=>setTimeout(r,0));
+    if(token!==loadToken)return;
+    RULES={...RULES,...RULESET_3P};
+    const game=new Game('sanma');game.start();
+    const files=[...activeTypes(),'p0','s0'];
+    bar.max=files.length;let done=0;
+    await Promise.all(files.map(async t=>{
+      await loadImage(`./assets/images/${t}.gif`);
+      if(token!==loadToken)return;
+      bar.value=++done;text.textContent=`牌を読み込み中… ${done} / ${files.length}`;
+    }));
+    if(token!==loadToken)return;
+    const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.start('sanma',game);
+  }catch(err){
+    if(token!==loadToken)return;
+    console.error(err);text.textContent='読み込みに失敗しました。通信状態を確認してください。';
+    const box=$(host,'[data-load-error]');box.hidden=false;
+    $(box,'[data-retry]').onclick=()=>safeStart('sanma');
+    $(box,'[data-back]').onclick=()=>safeStart();
+  }
+}
 function safeStart(mode){
   const host=document.getElementById('modalContent');if(!host)throw new Error('modalContent が見つかりません');
   if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null;}
+  loadToken++;
   host.classList.add('fn-mahjong-host');
   if(!mode){
+    const card=(id,num,title,info)=>`<button type="button" data-mj-mode="${id}"><em>${num}</em><b>${title}</b><span>${info}</span></button>`;
     host.innerHTML=`<section class="fnm-select-lobby">
       <div class="fnm-select-brand">FORTUNE NOIR <span>/ MAHJONG</span></div>
       <h2>SELECT TABLE</h2><p>対局形式を選択してください</p>
       <div class="fnm-select-grid">
-        <button type="button" data-mj-mode="yonma"><b>四人麻雀</b><span>4 PLAYER</span><small>25,000 POINTS / 4 SEATS</small></button>
-        <button type="button" data-mj-mode="sanma"><b>三人麻雀</b><span>3 PLAYER</span><small>35,000 POINTS / 3 SEATS</small></button>
+        ${card('yonma','4','四人麻雀','25,000点持ち ・ CPU 3人')}
+        ${card('sanma','3','三人麻雀','35,000点持ち ・ CPU 2人 ・ 北抜き')}
       </div>
     </section>`;
     host.querySelectorAll('[data-mj-mode]').forEach(btn=>btn.addEventListener('click',()=>safeStart(btn.dataset.mjMode),{once:true}));
     return;
   }
+  if(mode==='sanma'){loadSanma(host);return;}
   const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.start(mode);
 }
-function safeStop(){const host=document.getElementById('modalContent');if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}host?.classList.remove('fn-mahjong-host')}
+function safeStop(){loadToken++;const host=document.getElementById('modalContent');if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}host?.classList.remove('fn-mahjong-host')}
 window.FN_MAHJONG_START=safeStart;window.FN_MAHJONG_STOP=safeStop;
 })();
