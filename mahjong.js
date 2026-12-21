@@ -617,7 +617,7 @@ class Game{
   extractNorth(seat){
     if(this.mode!=='sanma'||this.phase!=='discard'||seat!==this.current)return false;
     const p=this.players[seat];
-    if(!p||p.riichi||!p.hand.includes('z4')||!this.wall.length)return false;
+    if(!p||!p.hand.includes('z4')||(p.riichi&&p.lastDraw!=='z4')||!this.wall.length)return false;
     const i=p.hand.indexOf('z4');
     p.hand.splice(i,1);
     p.nuki=p.nuki||[];
@@ -626,7 +626,8 @@ class Game{
     // Sanma Kita uses a live-wall replacement draw, not a rinshan draw.
     this.draw(seat,false);
     this.anyCall=true;
-    p.ippatsu=false;
+    for(const q of this.players)q.ippatsu=false;
+    this.lastCall={id:++this.callSeq,type:'nuki',seat,tiles:['z4']};
     return true;
   }
   discard(seat,tile,declareRiichi=false){
@@ -1096,6 +1097,8 @@ class MahjongUI{
     if(g.phase==='discard'&&g.current===0){
       const p=g.players[0];
       if(p.riichi&&p.lastDraw!=null){
+        // リーチ中の北ツモは、抜くか切るかをプレイヤーが選ぶ
+        if(g.mode==='sanma'&&p.lastDraw==='z4'&&g.wall.length>0){this.render();return;}
         const ctx={
           tsumo:true,seatWind:p.wind,roundWind:p.roundWind,
           doraIndicators:g.doraIndicators,uraIndicators:g.uraIndicators,
@@ -1117,7 +1120,7 @@ class MahjongUI{
     if(g.phase==='discard'&&g.current!==0){
       const p=g.players[g.current];
       const draw=p.lastDraw;
-      if(g.mode==='sanma'&&!p.riichi&&p.hand.includes('z4')&&g.wall.length>0){
+      if(g.mode==='sanma'&&g.wall.length>0&&(p.riichi?p.lastDraw==='z4'&&!calcWin(p,'z4',{tsumo:true,seatWind:p.wind,roundWind:p.roundWind,doraIndicators:g.doraIndicators,uraIndicators:g.uraIndicators}).valid:p.hand.includes('z4'))){
         if(g.extractNorth(g.current)){this.render();return;}
       }
       if(draw){
@@ -1419,7 +1422,7 @@ class MahjongUI{
 
   handleTile(index){
     const g=this.game,p=g.players[0];
-    if(g.phase!=='discard'||g.current!==0||this.riichiMode||p.riichi)return;
+    if(g.phase!=='discard'||g.current!==0||this.riichiMode||(p.riichi&&p.hand[index]!==p.lastDraw))return;
     {
       const t=p.hand[index];
       if(!t||p.forbidden.includes(tileBase(t)))return;
@@ -1446,7 +1449,7 @@ class MahjongUI{
   humanActions(){
     const g=this.game,p=g.players[0],a=[];
     if(g.phase==='discard'&&g.current===0){
-      if(g.mode==='sanma'&&!p.riichi&&p.hand.includes('z4')&&g.wall.length>0)a.push({id:'nuki',label:'北抜き'});
+      if(g.mode==='sanma'&&(p.riichi?p.lastDraw==='z4':p.hand.includes('z4'))&&g.wall.length>0)a.push({id:'nuki',label:'北抜き'});
       if(p.lastDraw){
         const ctx={
           tsumo:true,seatWind:p.wind,roundWind:p.roundWind,
@@ -1677,13 +1680,14 @@ class MahjongUI{
   renderCallCutin(){
     const box=$(this.host,'#callCutin');
     const ev=this.game.lastCall;
-    if(!ev||ev.id===this.lastCallId)return;
-    this.lastCallId=ev.id;
+    if(!ev||ev===this.lastCallId)return;
+    this.lastCallId=ev;
 
-    const label={pon:'ポン',chi:'チー',daiminkan:'大明槓',ankan:'暗槓',kakan:'加槓'}[ev.type]||ev.type;
+    const label={pon:'ポン',chi:'チー',daiminkan:'大明槓',ankan:'暗槓',kakan:'加槓',nuki:'北抜き'}[ev.type]||ev.type;
+    const who=ev.type==='nuki'?`<small>${esc(this.game.players[ev.seat].name)}（${WINDS[this.game.players[ev.seat].wind]}家）</small>`:'';
     const tiles=ev.tiles.map(imageTile).join('');
     box.className=`fnm-callcutin seat-${viewOf(ev.seat,this.game.players.length)}`;
-    box.innerHTML=`<b class="fnm-call-label">${label}</b><span class="fnm-cut-tiles">${tiles}</span>`;
+    box.innerHTML=`${who}<b class="fnm-call-label">${label}</b><span class="fnm-cut-tiles">${tiles}</span>`;
     box.classList.remove('hidden');
     if(this.callTimer)clearTimeout(this.callTimer);
     this.callTimer=setTimeout(()=>box.classList.add('hidden'),1600);

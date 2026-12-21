@@ -1483,9 +1483,24 @@
 /* 北抜き: 各プレイヤー視点の右上。向きは河と同じ */
 .fn-mahjong-host .fnm-nuki{position:absolute;display:flex;width:120px;height:40px;pointer-events:none;z-index:4}
 .fn-mahjong-host .fnm-nuki .fnm-tile{width:30px;height:40px;flex:0 0 30px}
-.fn-mahjong-host .fnm-nuki-0{left:750px;top:470px}
-.fn-mahjong-host .fnm-nuki-1{left:759px;top:195px;transform:translate(-50%,-50%) rotate(-90deg)}
-.fn-mahjong-host .fnm-nuki-3{left:521px;top:525px;transform:translate(-50%,-50%) rotate(90deg)}
+.fn-mahjong-host .fnm-nuki-0{left:1117px;top:556px;justify-content:flex-end}
+.fn-mahjong-host .fnm-nuki-1{left:1067px;top:107px;transform:translate(-50%,-50%) rotate(-90deg)}
+.fn-mahjong-host .fnm-nuki-3{left:213px;top:600px;transform:translate(-50%,-50%) rotate(90deg);justify-content:flex-end}
 /* ロビー・ロード */
 .fn-mahjong-host .fnm-select-grid button em{font:900 64px/1 serif;color:#d7b45f;font-style:normal}
 .fn-mahjong-host .fnm-loading progress{width:min(320px,80%);height:8px;accent-color:#d7b45f}
+
+/* 中央パネル: 点数は各プレイヤー側の辺、リー棒はその内側(四麻・三麻共通) */
+.fn-mahjong-host .fnm-scoregrid .fnm-scoreitem[data-center-seat]{position:absolute!important;display:flex!important;justify-content:center;align-items:center;gap:6px;width:112px!important;height:28px!important;min-height:0!important;padding:0!important;right:auto!important;bottom:auto!important;margin:0!important}
+.fn-mahjong-host .fnm-scoregrid [data-center-seat="0"]{left:50%!important;top:calc(100% - 22px)!important;transform:translate(-50%,-50%)!important}
+.fn-mahjong-host .fnm-scoregrid [data-center-seat="1"]{left:calc(100% - 22px)!important;top:50%!important;transform:translate(-50%,-50%) rotate(-90deg)!important}
+.fn-mahjong-host .fnm-scoregrid [data-center-seat="2"]{left:50%!important;top:22px!important;transform:translate(-50%,-50%) rotate(180deg)!important}
+.fn-mahjong-host .fnm-scoregrid [data-center-seat="3"]{left:22px!important;top:50%!important;transform:translate(-50%,-50%) rotate(90deg)!important}
+.fn-mahjong-host .fnm-scoreitem::after{display:none!important}
+.fn-mahjong-host .fnm-scoreitem .fnm-center-riichi{position:absolute!important;left:50%!important;right:auto!important;bottom:auto!important;top:-7px!important;transform:translateX(-50%)!important;width:64px;height:8px;display:grid;place-items:center}
+.fn-mahjong-host .fnm-scoreitem .fnm-center-riichi[hidden]{display:none!important}
+.fn-mahjong-host .fnm-scoreitem .fnm-center-riichi .riichi-stick{width:64px!important;height:6px!important;transform:none!important}
+.fn-mahjong-host .fnm-callcutin small{display:block;font-size:14px;font-weight:700}
+.fn-mahjong-host .fnm-scoregrid [data-center-seat="2"]{width:84px!important}
+/* 操作ボタンを自分の副露・北抜きから離す */
+.fn-mahjong-host .fnm-ops{right:180px!important;bottom:180px!important}
