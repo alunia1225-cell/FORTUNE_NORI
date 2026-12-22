@@ -364,7 +364,7 @@ function sfx(name){if(!S.sound)return; const fileMap={click:"assets/audio/click.
  (sets[name]||sets.click).forEach((x,i)=>tone(x[0],x[1],x[2]||"sine",.035,i*.06));
 }
 function wager(v){
- syncBalanceBar();v=Number(v);if(!Number.isFinite(v)||v<10||v>S.coins)return 0;lastBet=v;S.coins-=v;S.wagered+=v;lastBet=v;syncBalanceBar();sfx("chip");return v}
+ syncBalanceBar();v=Number(v);if(!Number.isFinite(v)||v<10||v>S.coins)return 0;lastBet=v;S.coins-=v;S.wagered+=v;lastBet=v;save();syncBalanceBar();sfx("chip");return v}
 function showOutcome(kind,game,amount,multiplier,net){
  const root=document.getElementById("modalContent");if(!root)return;
  const old=document.getElementById("gbOutcome");if(old)old.remove();
@@ -432,7 +432,11 @@ function openGame(g){
  try{if(typeof games[g]!=="function")throw new Error("Unknown game: "+g);games[g]();debugLog("GAME","Launch success",{game:g,token})}
  catch(e){debugLog("ERROR","Game launch failed",{game:g,error:String(e),stack:e.stack});$("modalContent").innerHTML=`<div class="game"><h2>GAME ERROR</h2><pre class="debug-error">${String(e.stack||e)}</pre></div>`}
 }
-function closeGame(){if(typeof window.FN_MAHJONG_STOP==="function") window.FN_MAHJONG_STOP();document.body.classList.remove("fn-mahjong-active");fnStopPuchun();GB_GAME_TOKEN++;debugLog("RUNTIME","STOP",{game:GB_RUNTIME.game});window.GB_stopGameRuntime();$("modal").classList.add("hidden");const lobby=document.getElementById("appLobby");if(lobby)lobby.classList.remove("hidden");sfx("click")}
+// 勝負の途中かどうか
+function fnRoundActive(){return !!(window.GB_ACTION_BUSY||window.GB_LOTTERY_BUSY||SLOT_BUSY||GB_ROULETTE_BUSY||CRASH.running||(BJ.bet>0&&!BJ.over&&BJ.p?.length))}
+// 中断後に「実行中」が残らないようにする
+function fnResetRound(){window.GB_ACTION_BUSY=false;window.GB_LOTTERY_BUSY=false;SLOT_BUSY=false;GB_ROULETTE_BUSY=false;if(CRASH.raf)cancelAnimationFrame(CRASH.raf);CRASH.running=false;BJ.over=true;BJ.bet=0}
+function closeGame(){if(fnRoundActive()&&!confirm('勝負の途中です。閉じると賭けたコインは戻りません。閉じますか？'))return;fnResetRound();if(typeof window.FN_MAHJONG_STOP==="function") window.FN_MAHJONG_STOP();document.body.classList.remove("fn-mahjong-active");fnStopPuchun();GB_GAME_TOKEN++;debugLog("RUNTIME","STOP",{game:GB_RUNTIME.game});window.GB_stopGameRuntime();$("modal").classList.add("hidden");const lobby=document.getElementById("appLobby");if(lobby)lobby.classList.remove("hidden");sfx("click")}
 function betbox(min=10,hideMax=false){
   const max=Math.max(min,S.coins||0);
   const step=max<=1000?10:max<=10000?100:500;
@@ -969,7 +973,7 @@ function bjDeal(){
 }
 function bjHit(){if(BJ.over)return;const hand=BJ.split?BJ.hands[BJ.active]:BJ.p;hand.push(BJ.deck.pop());sfx("card");bjRender();if(val(hand)>21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,0,"BLACKJACK");sfx("lose");bjActions(false);$("bjdeal").disabled=false}else if(val(hand)===21)bjStand()}
 function bjStand(){if(BJ.over)return;BJ.reveal=true;while(val(BJ.d)<17){BJ.d.push(BJ.deck.pop());sfx("card")}BJ.over=true;bjRender();bjResolve()}
-function bjDouble(){if(BJ.over||S.coins<BJ.bet)return;S.coins-=BJ.bet;S.wagered+=BJ.bet;syncBalanceBar();BJ.bet*=2;BJ.p.push(BJ.deck.pop());sfx("chip");if(val(BJ.p)>21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,0,"BLACKJACK");sfx("lose");bjActions(false);$("bjdeal").disabled=false;return}bjStand()}
+function bjDouble(){if(BJ.over||S.coins<BJ.bet)return;S.coins-=BJ.bet;S.wagered+=BJ.bet;save();syncBalanceBar();BJ.bet*=2;BJ.p.push(BJ.deck.pop());sfx("chip");if(val(BJ.p)>21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,0,"BLACKJACK");sfx("lose");bjActions(false);$("bjdeal").disabled=false;return}bjStand()}
 function bjResolve(){
  const pv=val(BJ.p),dv=val(BJ.d);
  if(pv===dv){
