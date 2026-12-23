@@ -623,11 +623,24 @@ class Game{
     p.nuki=p.nuki||[];
     p.nuki.push('z4');
     p.lastDraw=null;
-    // Sanma Kita uses a live-wall replacement draw, not a rinshan draw.
-    this.draw(seat,false);
     this.anyCall=true;
     for(const q of this.players)q.ippatsu=false;
     this.lastCall={id:++this.callSeq,type:'nuki',seat,tiles:['z4']};
+    // 抜いた北へのロン(槍槓扱い)。北でフリテンの人は除く
+    const rons=[];
+    for(let d=1;d<this.playerCount;d++){
+      const s2=(seat+d)%this.playerCount,q=this.players[s2];
+      if(q.temporaryFuriten||q.riichiFuriten||q.river.some(r=>tileBase(r.tile)==='z4'))continue;
+      const score=calcWin(q,'z4',{tsumo:false,chankan:true,seatWind:q.wind,roundWind:q.roundWind,doraIndicators:this.doraIndicators,uraIndicators:this.uraIndicators,houtei:false});
+      if(score.valid)rons.push({seat:s2,distance:d,score});
+    }
+    if(rons.length){
+      this.phase='win';
+      this.pending={winners:rons.map(x=>({seat:x.seat,tile:'z4',tsumo:false,score:x.score,distance:x.distance,from:seat})),ctx:{chankan:true}};
+      return true;
+    }
+    // 補充牌は嶺上牌(王牌)から。嶺上開花も成立する
+    this.draw(seat,true);
     return true;
   }
   discard(seat,tile,declareRiichi=false){
@@ -1799,6 +1812,23 @@ class MahjongUI{
     ov.innerHTML=`<div class="fnm-result"><small>対局終了</small><h2>${esc(g.sessionResult?.reason||'終局')}</h2>
       ${rows.map((p,i)=>`<section><b>${i+1}位　${esc(p.name)}</b><strong>${fmt(p.score)}点</strong><p>精算 ${p.final>=0?'+':''}${p.final.toFixed(1)}</p></section>`).join('')}
     </div>`;
+    this.settleMatch(rows);this.paintSettle();
+  }
+
+  async settleMatch(rows){
+    if(this.settled||!this.matchId||!window.FN_MJ_FINISH)return;this.settled=true;
+    const rank=rows.findIndex(p=>p.seat===0)+1;if(!rank)return;
+    this.settleMsg='ポイント精算中…';this.paintSettle();
+    try{const pay=await window.FN_MJ_FINISH(this.matchId,this.game.mode,rank);this.settleMsg=`${rank}位  +${fmt(pay)} PT`;this.settleRetry=null}
+    catch(e){this.settled=false;this.settleMsg='精算に失敗しました（'+e.message+'）';this.settleRetry=()=>this.settleMatch(rows)}
+    this.paintSettle();
+  }
+
+  paintSettle(){
+    const box=$(this.host,'#overlay .fnm-result');if(!box||!this.settleMsg)return;
+    box.querySelectorAll('.fnm-settle').forEach(e=>e.remove());
+    const p=document.createElement('p');p.className='fnm-settle';p.textContent=this.settleMsg;box.appendChild(p);
+    if(this.settleRetry){const b=document.createElement('button');b.className='fnm-settle';b.textContent='再試行';b.onclick=()=>this.settleRetry();box.appendChild(b)}
   }
 
   paymentText(w){
@@ -1942,6 +1972,8 @@ class MahjongUI{
 function pTxt(p){if(p.riichi)return '立直中';if(p.forbidden.length)return '牌を選んで打牌（食い替え禁止）';return '牌を選んで打牌'}
 
 let loadToken=0;
+const lobbyNote=t=>{const p=document.querySelector('#modalContent .fnm-select-lobby p');if(p)p.textContent=t};
+async function enterMatch(mode){return window.FN_MJ_ENTER?await window.FN_MJ_ENTER(mode):null}
 function loadImage(src){
   return new Promise((ok,ng)=>{
     const img=new Image(),timer=setTimeout(()=>ng(new Error(src)),15000);
@@ -1971,10 +2003,13 @@ async function loadSanma(host){
       bar.value=++done;text.textContent=`牌を読み込み中… ${done} / ${files.length}`;
     }));
     if(token!==loadToken)return;
-    const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.start('sanma',game);
+    const matchId=await enterMatch('sanma');
+    if(token!==loadToken)return;
+    const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.matchId=matchId;ui.start('sanma',game);
   }catch(err){
     if(token!==loadToken)return;
-    console.error(err);text.textContent='読み込みに失敗しました。通信状態を確認してください。';
+    console.error(err);if(err.message==='INSUFFICIENT_POINTS'){safeStart();lobbyNote('麻雀ポイントが足りません（参加費 1,000PT）。ショップで購入できます');return}
+    text.textContent='読み込みに失敗しました。通信状態を確認してください。';
     const box=$(host,'[data-load-error]');box.hidden=false;
     $(box,'[data-retry]').onclick=()=>safeStart('sanma');
     $(box,'[data-back]').onclick=()=>safeStart();
@@ -1989,17 +2024,17 @@ function safeStart(mode){
     const card=(id,num,title,info)=>`<button type="button" data-mj-mode="${id}"><em>${num}</em><b>${title}</b><span>${info}</span></button>`;
     host.innerHTML=`<section class="fnm-select-lobby">
       <div class="fnm-select-brand">FORTUNE NOIR <span>/ MAHJONG</span></div>
-      <h2>SELECT TABLE</h2><p>対局形式を選択してください</p>
+      <h2>SELECT TABLE</h2><p>所持 ${window.getMahjongPointsSafe?fmt(window.getMahjongPointsSafe()):'-'} PT ・ 1位から順に払い戻し</p>
       <div class="fnm-select-grid">
-        ${card('yonma','4','四人麻雀','25,000点持ち ・ CPU 3人')}
-        ${card('sanma','3','三人麻雀','35,000点持ち ・ CPU 2人 ・ 北抜き')}
+        ${card('yonma','4','四人麻雀','25,000点持ち ・ CPU 3人 ・ 参加費1,000PT')}
+        ${card('sanma','3','三人麻雀','35,000点持ち ・ CPU 2人 ・ 北抜き ・ 参加費1,000PT')}
       </div>
     </section>`;
     host.querySelectorAll('[data-mj-mode]').forEach(btn=>btn.addEventListener('click',()=>safeStart(btn.dataset.mjMode),{once:true}));
     return;
   }
   if(mode==='sanma'){loadSanma(host);return;}
-  const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.start(mode);
+  enterMatch(mode).then(matchId=>{const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.matchId=matchId;ui.start(mode)}).catch(err=>{safeStart();lobbyNote(err.message==='INSUFFICIENT_POINTS'?'麻雀ポイントが足りません（参加費 1,000PT）。ショップで購入できます':'開始できませんでした: '+err.message)});
 }
 function safeStop(){loadToken++;const host=document.getElementById('modalContent');if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}host?.classList.remove('fn-mahjong-host')}
 window.FN_MAHJONG_START=safeStart;window.FN_MAHJONG_STOP=safeStop;

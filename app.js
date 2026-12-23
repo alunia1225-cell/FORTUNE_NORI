@@ -158,8 +158,10 @@ const KEY="gb3_save";
 const S=JSON.parse(localStorage.getItem(KEY)||'{"coins":0,"wagered":0,"profit":0,"wins":0,"maxwin":0,"history":[],"lastDaily":0,"items":[],"sound":true}');
 S.chips=Number.isSafeInteger(Number(S.chips))&&Number(S.chips)>=0?Number(S.chips):0;
 const MAHJONG_POINTS_KEY='fn_mahjong_points_v1';
-function getMahjongPoints(){try{const n=Number(localStorage.getItem(MAHJONG_POINTS_KEY)||0);return Number.isSafeInteger(n)&&n>=0?n:0}catch(_){return 0}}
-function setMahjongPoints(n){n=Math.max(0,Math.floor(Number(n)||0));try{localStorage.setItem(MAHJONG_POINTS_KEY,String(n))}catch(_){};render()}
+window.getMahjongPointsSafe=()=>getMahjongPoints();
+let FN_MJ_CACHE=null;const fnMjOnline=()=>!!(FN_API_URL&&FN_PLAYER_TOKEN);
+function getMahjongPoints(){if(fnMjOnline())return FN_MJ_CACHE??0;try{const n=Number(localStorage.getItem(MAHJONG_POINTS_KEY)||0);return Number.isSafeInteger(n)&&n>=0?n:0}catch(_){return 0}}
+function setMahjongPoints(n){n=Math.max(0,Math.floor(Number(n)||0));if(fnMjOnline()){FN_MJ_CACHE=n;render();return}try{localStorage.setItem(MAHJONG_POINTS_KEY,String(n))}catch(_){};render()}
 const $=id=>document.getElementById(id); let audioCtx=null,lastBet=0,timer=null,multi=1;
 const ROULETTE_HISTORY_KEY="gb_roulette_history_v1";
 let rouletteHistory=[];
@@ -433,9 +435,19 @@ function openGame(g){
  catch(e){debugLog("ERROR","Game launch failed",{game:g,error:String(e),stack:e.stack});$("modalContent").innerHTML=`<div class="game"><h2>GAME ERROR</h2><pre class="debug-error">${String(e.stack||e)}</pre></div>`}
 }
 // 勝負の途中かどうか
-function fnRoundActive(){return !!(window.GB_ACTION_BUSY||window.GB_LOTTERY_BUSY||SLOT_BUSY||GB_ROULETTE_BUSY||CRASH.running||(BJ.bet>0&&!BJ.over&&BJ.p?.length))}
+window.FN_MJ_ACTIVE=false;
+window.FN_MJ_ENTER=async mode=>{
+  if(fnMjOnline()){const d=await fnMjPost('/mahjong/enter',{mode});FN_MJ_CACHE=d.points;render();window.FN_MJ_ACTIVE=true;return d.matchId}
+  if(getMahjongPoints()<1000)throw new Error('INSUFFICIENT_POINTS');setMahjongPoints(getMahjongPoints()-1000);window.FN_MJ_ACTIVE=true;return 'local-'+mode
+};
+window.FN_MJ_FINISH=async(matchId,mode,rank)=>{
+  window.FN_MJ_ACTIVE=false;const table=mode==='sanma'?[2200,800,0]:[2500,1200,300,0];
+  if(String(matchId).startsWith('local-')){const p=table[rank-1]||0;setMahjongPoints(getMahjongPoints()+p);return p}
+  const d=await fnMjPost('/mahjong/finish',{matchId,rank});FN_MJ_CACHE=d.points;render();return d.payout
+};
+function fnRoundActive(){return !!(window.FN_MJ_ACTIVE||window.GB_ACTION_BUSY||window.GB_LOTTERY_BUSY||SLOT_BUSY||GB_ROULETTE_BUSY||CRASH.running||(BJ.bet>0&&!BJ.over&&BJ.p?.length))}
 // 中断後に「実行中」が残らないようにする
-function fnResetRound(){window.GB_ACTION_BUSY=false;window.GB_LOTTERY_BUSY=false;SLOT_BUSY=false;GB_ROULETTE_BUSY=false;if(CRASH.raf)cancelAnimationFrame(CRASH.raf);CRASH.running=false;BJ.over=true;BJ.bet=0}
+function fnResetRound(){window.FN_MJ_ACTIVE=false;window.GB_ACTION_BUSY=false;window.GB_LOTTERY_BUSY=false;SLOT_BUSY=false;GB_ROULETTE_BUSY=false;if(CRASH.raf)cancelAnimationFrame(CRASH.raf);CRASH.running=false;BJ.over=true;BJ.bet=0}
 function closeGame(){if(fnRoundActive()&&!confirm('勝負の途中です。閉じると賭けたコインは戻りません。閉じますか？'))return;fnResetRound();if(typeof window.FN_MAHJONG_STOP==="function") window.FN_MAHJONG_STOP();document.body.classList.remove("fn-mahjong-active");fnStopPuchun();GB_GAME_TOKEN++;debugLog("RUNTIME","STOP",{game:GB_RUNTIME.game});window.GB_stopGameRuntime();$("modal").classList.add("hidden");const lobby=document.getElementById("appLobby");if(lobby)lobby.classList.remove("hidden");sfx("click")}
 function betbox(min=10,hideMax=false){
   const max=Math.max(min,S.coins||0);
@@ -443,13 +455,13 @@ function betbox(min=10,hideMax=false){
   const value=Math.min(max,Math.max(min,lastBet||min));
   return `<div class="bet-control${hideMax?" roulette-bet-control":""}">
     <div class="bet-control-head"><span>BET AMOUNT</span><strong id="betValue">${fmt(value)}</strong><small>COIN</small></div>
-    <input id="bet" class="bet-slider" type="range" min="${Math.min(min,max)}" max="${Math.max(min,max)}" step="${step}" value="${value}" oninput="updateBetSlider(this.value)">
+    <input id="bet" class="bet-slider" type="range" min="${step>min?0:Math.min(min,max)}" data-min="${min}" max="${Math.max(min,max)}" step="${step}" value="${value}" oninput="updateBetSlider(this.value)">
     <div class="bet-scale"><span>${fmt(Math.min(min,max))}</span><span class="bet-max-label">${fmt(max)}</span></div>
   </div>`;
 }
 function updateBetSlider(v){
-  const n=Math.max(10,Math.min(Number(v)||10,S.coins||0));
-  lastBet=n;
+  const sl=$("bet"),lo=Number(sl?.dataset.min)||10,n=Math.max(lo,Math.min(Number(v)||lo,S.coins||0));
+  lastBet=n;if(sl&&Number(sl.value)!==n)sl.value=n;
   const el=$("betValue");if(el)el.textContent=fmt(n);
   const slider=$("bet");if(slider){const min=Number(slider.min),max=Number(slider.max);const pct=max>min?((n-min)/(max-min))*100:100;slider.style.setProperty("--bet-progress",pct+"%")}
 }
@@ -550,19 +562,27 @@ async function buy(name,cost,chipQty=0){
     return false;
   }
 }
-function exchangeMahjongPoints(points,coins){points=Math.floor(Number(points)||0);coins=Math.floor(Number(coins)||0);const current=getMahjongPoints(),res=$('res');if(!points||!coins)return false;if(current<points){if(res)res.textContent='NOT ENOUGH MAHJONG POINTS';return false}setMahjongPoints(current-points);S.coins+=coins;S.history.unshift({g:'MAHJONG EXCHANGE',net:coins,t:new Date().toLocaleTimeString()});S.history=S.history.slice(0,20);save();if(res)res.textContent=`EXCHANGED ${fmt(points)} PT → +${fmt(coins)} COIN`;sfx('win');const sp=$('shopPoints');if(sp)sp.textContent=fmt(getMahjongPoints());return true}
+async function fnMjPost(path,body){await FN_SAVE_CHAIN;return fnApi(path,{method:'POST',body:JSON.stringify(body)})}
+async function fnLoadMjPoints(){if(!fnMjOnline())return;try{const d=await fnApi('/mahjong/points');FN_MJ_CACHE=Number(d.points)||0;render();const sp=$('shopPoints');if(sp)sp.textContent=fmt(FN_MJ_CACHE)}catch(_){}}
+function fnApplyServerBalance(b){if(FN_PENDING===0){FN_SERVER_BALANCE=Number(b);S.coins=FN_SERVER_BALANCE;localStorage.setItem(KEY,JSON.stringify(S))}}
+let FN_MJ_BUSY=false;
+async function exchangeMahjongPoints(points,coins){
+  points=Math.floor(Number(points)||0);const res=$('res');if(!points||FN_MJ_BUSY)return false;
+  if(getMahjongPoints()<points){if(res)res.textContent='麻雀ポイントが足りません';return false}
+  if(!fnMjOnline()){const c=getMahjongPoints();setMahjongPoints(c-points);S.coins+=points/2;save();return true}
+  FN_MJ_BUSY=true;
+  try{const d=await fnMjPost('/mahjong/sell',{points});FN_MJ_CACHE=d.points;fnApplyServerBalance(d.balance);S.history.unshift({g:'MAHJONG EXCHANGE',net:points/2,t:new Date().toLocaleTimeString()});S.history=S.history.slice(0,20);render();sfx('win');
+    if(res)res.textContent=`${fmt(points)} PT → +${fmt(points/2)} COIN に換金しました`;const sp=$('shopPoints');if(sp)sp.textContent=fmt(FN_MJ_CACHE);return true}
+  catch(e){if(res)res.textContent='換金に失敗しました: '+e.message;return false}finally{FN_MJ_BUSY=false}}
 let FN_BUYING=false;
 async function buyMahjongPoints(points){
-  const cost=points/2,res=$('res');
-  if(FN_BUYING||S.coins<cost){if(res&&!FN_BUYING)res.textContent='コインが足りません';return}
-  FN_BUYING=true;
+  const res=$('res');if(FN_MJ_BUSY)return;if(S.coins<points/2){if(res)res.textContent='コインが足りません';return}
+  FN_MJ_BUSY=true;
   try{
-    await FN_SAVE_CHAIN;
-    if(FN_API_URL&&FN_PLAYER_TOKEN){if(!await fnCommitBalanceDelta(-cost,'MAHJONG POINT BUY'))return}
-    else S.coins-=cost;
-    setMahjongPoints(getMahjongPoints()+points);localStorage.setItem(KEY,JSON.stringify(S));render();
-    const sp=$('shopPoints');if(sp)sp.textContent=fmt(getMahjongPoints());if(res)res.textContent=`${fmt(points)} PT を購入しました`;
-  }finally{FN_BUYING=false}
+    if(fnMjOnline()){const d=await fnMjPost('/mahjong/buy',{points});FN_MJ_CACHE=d.points;fnApplyServerBalance(d.balance)}
+    else{S.coins-=points/2;setMahjongPoints(getMahjongPoints()+points);save()}
+    render();const sp=$('shopPoints');if(sp)sp.textContent=fmt(getMahjongPoints());if(res)res.textContent=`${fmt(points)} PT を購入しました`;
+  }catch(e){if(res)res.textContent='購入に失敗しました: '+e.message}finally{FN_MJ_BUSY=false}
 }
 const games={
 mahjong(){ if(typeof window.FN_MAHJONG_START!=="function") throw new Error("MAHJONG module unavailable"); window.FN_MAHJONG_START(); },
@@ -759,6 +779,7 @@ shop(){
  const points=getMahjongPoints(),isAdmin=window.__FN_AUTH_ROLE==='admin';
  $('gameBody').innerHTML=`<div class="shop-head"><small>FORTUNE NOIR / SHOP</small><h2>SHOP</h2><p>REWARDS • CHIPS • MAHJONG EXCHANGE</p></div><section class="shop-section shop-reward"><div class="shop-section-head"><span><b>5H VAULT</b><small>CLAIMABLE EVERY 5 HOURS</small></span><strong>+5,000</strong></div><div id="shopRewardStatus" class="shop-status">CHECKING…</div><button id="shopClaim5h" class="shop-gold-btn" ${isAdmin?'disabled':''}>CLAIM +5,000 COIN</button></section><section class="shop-section"><div class="shop-section-head"><span><b>CHIP BANK</b><small>CHIPS / BALANCE</small></span><strong><span id="shopChipCount">${fmt(S.chips||0)}</span> CHIP / <span id="shopBalance">${fmt(S.coins)}</span> COIN</strong></div><div class="chip-bank"><button onclick="buy('100 CHIP STACK',100,100)">+100</button><button onclick="buy('500 CHIP STACK',500,500)">+500</button><button onclick="buy('1,000 CHIP STACK',1000,1000)">+1,000</button></div></section><section class="shop-section mahjong-exchange"><div class="shop-section-head"><span><b>MAHJONG POINT STICKS</b><small>EXCHANGE POINTS FOR BALANCE</small></span><strong><span id="shopPoints">${fmt(points)}</span> PT</strong></div><div class="exchange-grid"><button data-buy-points="1000"><span>500 COIN</span><b>→ 1,000 PT 購入</b></button><button data-buy-points="10000"><span>5,000 COIN</span><b>→ 10,000 PT 購入</b></button><button data-exchange-points="1000" data-exchange-coins="500"><span>1,000 PT</span><b>→ 500 COIN</b></button><button data-exchange-points="10000" data-exchange-coins="5000"><span>10,000 PT</span><b>→ 5,000 COIN</b></button></div><div class="shop-note">MAHJONG POINTS are separate from COIN balance.</div></section><div id="res" class="result">READY</div>`;
  const claim=$('shopClaim5h');if(claim){if(isAdmin){$('shopRewardStatus').textContent='ADMIN ACCOUNT • PLAYER REWARD ONLY'}else loadReward5h().then(d=>{const st=$('shopRewardStatus');if(!d){st.textContent='REWARD STATUS UNAVAILABLE';return}if(d.claimable){st.textContent='VAULT READY';claim.disabled=false}else{st.textContent='VAULT LOCKED • NEXT '+new Date(d.nextClaimAt).toLocaleString('ja-JP');claim.disabled=true}});claim.onclick=async()=>{claim.disabled=true;try{const d=await fnApi('/rewards/5h',{method:'POST'});if(d.balance!==undefined){FN_SERVER_BALANCE=Number(d.balance);S.coins=FN_SERVER_BALANCE;localStorage.setItem(KEY,JSON.stringify(S));render()}$('shopRewardStatus').textContent='VAULT CLAIMED';$('res').textContent='CLAIMED +5,000';refreshShopRewardBadge();sfx('win')}catch(e){$('res').textContent=e.message==='REWARD_COOLDOWN'?'VAULT LOCKED':'FAILED: '+(e.message||e);if(e.data?.nextClaimAt)$('shopRewardStatus').textContent='VAULT LOCKED • NEXT '+new Date(e.data.nextClaimAt).toLocaleString('ja-JP')}}}
+ fnLoadMjPoints();
  document.querySelectorAll('[data-buy-points]').forEach(btn=>btn.onclick=()=>buyMahjongPoints(Number(btn.dataset.buyPoints)));
  document.querySelectorAll('[data-exchange-points]').forEach(btn=>btn.onclick=()=>exchangeMahjongPoints(Number(btn.dataset.exchangePoints),Number(btn.dataset.exchangeCoins)));
 }
@@ -1746,7 +1767,7 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
       }else renderRoom(room);
     }
   }
-  window.addEventListener('fn-auth-changed',()=>{FN_SERVER_PROFILE_READY=false;FN_SERVER_OWNED_FRAMES=new Set(BASE_FRAMES);renderProfile();refreshShopRewardBadge();if(document.getElementById('appLobby')&&!document.getElementById('appLobby').classList.contains('hidden'))syncProfileSettings()});
+  window.addEventListener('fn-auth-changed',()=>{FN_MJ_CACHE=null;setTimeout(fnLoadMjPoints,500);FN_SERVER_PROFILE_READY=false;FN_SERVER_OWNED_FRAMES=new Set(BASE_FRAMES);renderProfile();refreshShopRewardBadge();if(document.getElementById('appLobby')&&!document.getElementById('appLobby').classList.contains('hidden'))syncProfileSettings()});
   async function renderRoom(room){
     const o=document.getElementById('socialOverlay'),p=document.getElementById('socialPanel');
     if(!room){openSocial('room');return}
@@ -1761,7 +1782,7 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
     const refreshBtn=document.createElement('button');refreshBtn.id='refreshRoom';refreshBtn.textContent='REFRESH';refreshBtn.onclick=()=>openSocial('room');document.querySelector('.socialActions')?.prepend(refreshBtn);
     try{const f=(await fnApi('/friends/list')).friends||[];const inv=document.getElementById('roomInvites');if(host&&f.length){inv.innerHTML='<h3>INVITE FRIEND</h3>'+f.map(x=>'<div class="friend-row"><span>'+esc(x.name)+'</span><button data-invite="'+esc(x.player_id)+'">INVITE</button></div>').join('');inv.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{await fnApi('/rooms/invite',{method:'POST',body:JSON.stringify({targetId:b.dataset.invite})});b.textContent='SENT';b.disabled=true}catch(e){b.textContent='FAILED'}})}}catch(_){ }
     try{const d=await fnApi('/rooms/invites');const invites=d.invites||[];if(invites.length){const box=document.createElement('div');box.className='fn-room-invites';box.innerHTML='<h3>ROOM INVITES</h3>'+invites.map(x=>'<div class="friend-row"><span>'+esc(x.name)+' • '+esc(x.code)+'</span><button data-invite-accept="'+Number(x.id)+'">JOIN</button><button data-invite-reject="'+Number(x.id)+'">REJECT</button></div>').join('');p.appendChild(box);box.querySelectorAll('[data-invite-accept]').forEach(b=>b.onclick=async()=>{try{const d=await fnApi('/rooms/invite/respond',{method:'POST',body:JSON.stringify({inviteId:Number(b.dataset.inviteAccept),action:'accept'})});renderRoom(d.room)}catch(e){alert(e.message)}});box.querySelectorAll('[data-invite-reject]').forEach(b=>b.onclick=async()=>{try{await fnApi('/rooms/invite/respond',{method:'POST',body:JSON.stringify({inviteId:Number(b.dataset.inviteReject),action:'reject'})});openSocial('room')}catch(e){alert(e.message)}})}}catch(_){ }
-    if(room.status==='playing'){const box=document.createElement('div');box.className='socialActions';const btn=document.createElement('button');btn.className='primary';btn.textContent='OPEN ONLINE POKER';btn.onclick=async()=>{try{const d=await fnApi('/poker/state');const g=d.game;box.insertAdjacentHTML('afterend','<div class="fn-poker-online"><h3>ONLINE POKER</h3><div>STREET: '+esc(g.street)+'</div><div>POT: '+Number(g.pot).toLocaleString('ja-JP')+'</div><div>TURN: '+Number(g.turnIndex+1)+' / '+g.players.length+'</div><div class="socialActions"><button data-pa="CHECK">CHECK</button><button data-pa="CALL">CALL</button><button data-pa="FOLD">FOLD</button></div><div id="pokerOnlineStatus">SERVER SYNCHRONIZED • RECONNECT READY</div></div>');const wrap=p.querySelector('.fn-poker-online');wrap.querySelectorAll('[data-pa]').forEach(b=>b.onclick=async()=>{try{const a=await fnApi('/poker/action',{method:'POST',body:JSON.stringify({action:b.dataset.pa})});wrap.querySelector('#pokerOnlineStatus').textContent='ACTION '+a.action+' • POT '+a.pot}catch(e){wrap.querySelector('#pokerOnlineStatus').textContent='FAILED: '+(e.message||e)}})}catch(e){alert(e.message||e)}};box.appendChild(btn);p.appendChild(box)}
+    if(room.status==='playing'){const box=document.createElement('div');box.className='socialActions';const btn=document.createElement('button');btn.className='primary';btn.textContent='OPEN ONLINE POKER';btn.onclick=()=>window.FN_POKER_OPEN();btn.__old=async()=>{try{const d=await fnApi('/poker/state');const g=d.game;box.insertAdjacentHTML('afterend','<div class="fn-poker-online"><h3>ONLINE POKER</h3><div>STREET: '+esc(g.street)+'</div><div>POT: '+Number(g.pot).toLocaleString('ja-JP')+'</div><div>TURN: '+Number(g.turnIndex+1)+' / '+g.players.length+'</div><div class="socialActions"><button data-pa="CHECK">CHECK</button><button data-pa="CALL">CALL</button><button data-pa="FOLD">FOLD</button></div><div id="pokerOnlineStatus">SERVER SYNCHRONIZED • RECONNECT READY</div></div>');const wrap=p.querySelector('.fn-poker-online');wrap.querySelectorAll('[data-pa]').forEach(b=>b.onclick=async()=>{try{const a=await fnApi('/poker/action',{method:'POST',body:JSON.stringify({action:b.dataset.pa})});wrap.querySelector('#pokerOnlineStatus').textContent='ACTION '+a.action+' • POT '+a.pot}catch(e){wrap.querySelector('#pokerOnlineStatus').textContent='FAILED: '+(e.message||e)}})}catch(e){alert(e.message||e)}};box.appendChild(btn);p.appendChild(box)}
   }
   document.addEventListener('DOMContentLoaded',()=>{refreshShopRewardBadge();if(!window.__FN_SHOP_BADGE_TIMER)window.__FN_SHOP_BADGE_TIMER=setInterval(refreshShopRewardBadge,60000);document.getElementById('tapStart')?.addEventListener('click',start);document.getElementById('profileBtn')?.addEventListener('click',()=>openSocial('profile'));document.getElementById('profileCard')?.addEventListener('click',()=>openSocial('profile'));document.getElementById('avatar')?.addEventListener('click',()=>openSocial('profile'));document.getElementById('avatar')?.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openSocial('profile')}});document.getElementById('friendsBtn')?.addEventListener('click',()=>openSocial('friends'));document.getElementById('friendsCard')?.addEventListener('click',()=>openSocial('friends'));document.getElementById('friendsCardLobby')?.addEventListener('click',()=>openSocial('friends'));const lb=document.getElementById('lobbyDebugBtn');if(lb)lb.addEventListener('click',()=>{const panel=document.getElementById('debugPanel');if(panel)panel.classList.remove('hidden');const body=document.getElementById('debugBody');if(body)body.textContent=(window.__GB_DEBUG_LINES||[]).join('\n')});const rb=document.getElementById('roomBtn');if(rb&&!rb.__fnRoomBound){rb.__fnRoomBound=true;rb.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSocial('room')},true);}document.querySelectorAll('.lobbyGrid button').forEach(b=>b.addEventListener('click',()=>{const p=prof();p.games=(p.games||0)+1;saveProf(p);renderProfile();document.getElementById('appLobby').classList.add('hidden');openGame(b.dataset.game)}));document.querySelectorAll('#lobbyTabs button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#lobbyTabs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.lobbyGrid button').forEach(g=>g.style.display=b.dataset.cat==='all'||g.dataset.cat===b.dataset.cat?'flex':'none')}));});
 })();
