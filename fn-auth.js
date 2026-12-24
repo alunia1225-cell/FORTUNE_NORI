@@ -106,6 +106,7 @@
         status.textContent='このプレイヤー名は既に使用されています';
         nameInput?.classList.add('fn-auth-invalid');
         nameInput?.focus();
+      }else if(e.message==='MAINTENANCE'){status.textContent='ただいまメンテナンス中です。しばらくお待ちください';
       }else if(e.message==='PASSWORD_SETUP_REQUIRED'){status.textContent='パスワード未設定です。管理者に仮パスワードを発行してもらってください';
       }else if(e.message==='INVALID_CREDENTIALS'&&name.toLowerCase()!==ADMIN_ID.toLowerCase()){status.textContent='名前かパスワードが違います';
       }else if(e.message==='PASSWORD_TOO_SHORT'){status.textContent='パスワードは8文字以上にしてください';

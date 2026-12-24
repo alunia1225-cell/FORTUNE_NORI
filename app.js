@@ -280,10 +280,11 @@ function crashCashout(){
  if(chart)chart.classList.add("crash-cashed");
  settle(CRASH.bet,payout,"CRASH");sfx("win");
 }
-function choHan(pick){
+async function choHan(pick){
  if(window.GB_ACTION_BUSY)return;
- const b=wager($("bet").value);if(!b)return;
+ const b=gwager($("bet").value);if(!b)return;
  window.GB_ACTION_BUSY=true;
+ let SV=null;try{SV=await fnRound("chohan",b,{pick})}catch(e){window.GB_ACTION_BUSY=false;return}
  const a=$("diceA"),d=$("diceB"),res=$("res");
  res.innerHTML=`<b class="chc-rolling-text">DICE IN MOTION</b><small>NO MORE BETS</small>`;
  [a,d].forEach((el,i)=>{el.classList.remove("chc-roll","chc-land");el.style.setProperty("--delay",`${i*110}ms`);el.style.setProperty("--drift",i?"12px":"-12px");void el.offsetWidth;el.classList.add("chc-roll")});
@@ -293,7 +294,7 @@ function choHan(pick){
   setChcDie(a,1+Math.floor(Math.random()*6));setChcDie(d,1+Math.floor(Math.random()*6));
   if(++ticks>=10){
    clearInterval(timer);
-   const av=1+Math.floor(Math.random()*6),dv=1+Math.floor(Math.random()*6),sum=av+dv;
+   const av=SV?SV.outcome.a:1+Math.floor(Math.random()*6),dv=SV?SV.outcome.d:1+Math.floor(Math.random()*6),sum=av+dv;
    const side=sum%2===0?"cho":"han",win=side===pick;
    setChcDie(a,av);setChcDie(d,dv);
    [a,d].forEach(el=>{el.classList.remove("chc-roll");el.classList.add("chc-land")});
@@ -309,12 +310,13 @@ function hdSetDie(el,v){
  const p={1:[[1,1]],2:[[0,0],[2,2]],3:[[0,0],[1,1],[2,2]],4:[[0,0],[0,2],[2,0],[2,2]],5:[[0,0],[0,2],[1,1],[2,0],[2,2]],6:[[0,0],[1,0],[2,0],[0,2],[1,2],[2,2]]}[v];
  c.innerHTML='<span class="hd-face">'+p.map(([r,col])=>`<i style="--r:${r};--c:${col}"></i>`).join("")+'</span>';
 }
-function playHighDice(){
- if(window.GB_ACTION_BUSY)return;const b=wager($("bet").value);if(!b)return;window.GB_ACTION_BUSY=true;
+async function playHighDice(){
+ if(window.GB_ACTION_BUSY)return;const b=gwager($("bet").value);if(!b)return;window.GB_ACTION_BUSY=true;
+ let SV=null;try{SV=await fnRound("highdice",b,{})}catch(e){window.GB_ACTION_BUSY=false;return}
  const els=[$("hdP1"),$("hdP2"),$("hdD1"),$("hdD2")],res=$("hdResult");
  res.innerHTML='<b>ROLLING</b><small>NO MORE BETS</small>';
  els.forEach((e,i)=>{e.classList.remove("hd-roll","hd-land");e.style.setProperty("--delay",`${i*90}ms`);e.style.setProperty("--drift",i%2?"12px":"-12px");void e.offsetWidth;e.classList.add("hd-roll")});sfx("dice");let t=0;
- const timer=setInterval(()=>{els.forEach(e=>hdSetDie(e,1+Math.floor(Math.random()*6)));if(++t>=12){clearInterval(timer);const v=els.map(()=>1+Math.floor(Math.random()*6));v.forEach((n,i)=>hdSetDie(els[i],n));els.forEach(e=>{e.classList.remove("hd-roll");e.classList.add("hd-land")});const pt=v[0]+v[1],dt=v[2]+v[3],draw=pt===dt,win=pt>dt;$("hdPTotal").textContent=pt;$("hdDTotal").textContent=dt;res.innerHTML=`<div class="hd-final">${pt} <em>VS</em> ${dt}</div><div class="hd-outcome">${draw?"DRAW":win?"PLAYER WIN":"DEALER WIN"} <b class="${draw?"draw":win?"win":"lose"}">${draw?"BET RETURN":win?"×2":"×0"}</b></div>`;settle(b,draw?b:(win?b*2:0),"HIGH DICE");sfx(draw?"win":(win?"win":"lose"));setTimeout(()=>{els.forEach(e=>e.classList.remove("hd-land"));window.GB_ACTION_BUSY=false},650)}},100);
+ const timer=setInterval(()=>{els.forEach(e=>hdSetDie(e,1+Math.floor(Math.random()*6)));if(++t>=12){clearInterval(timer);const v=SV?SV.outcome.v:els.map(()=>1+Math.floor(Math.random()*6));v.forEach((n,i)=>hdSetDie(els[i],n));els.forEach(e=>{e.classList.remove("hd-roll");e.classList.add("hd-land")});const pt=v[0]+v[1],dt=v[2]+v[3],draw=pt===dt,win=pt>dt;$("hdPTotal").textContent=pt;$("hdDTotal").textContent=dt;res.innerHTML=`<div class="hd-final">${pt} <em>VS</em> ${dt}</div><div class="hd-outcome">${draw?"DRAW":win?"PLAYER WIN":"DEALER WIN"} <b class="${draw?"draw":win?"win":"lose"}">${draw?"BET RETURN":win?"×2":"×0"}</b></div>`;settle(b,draw?b:(win?b*2:0),"HIGH DICE");sfx(draw?"win":(win?"win":"lose"));setTimeout(()=>{els.forEach(e=>e.classList.remove("hd-land"));window.GB_ACTION_BUSY=false},650)}},100);
 }
 const COIN_HISTORY_KEY='fn_coin_history_v1';
 function readCoinHistory(){try{const a=JSON.parse(localStorage.getItem(COIN_HISTORY_KEY)||'[]');return Array.isArray(a)?a.slice(0,5):[]}catch(_){return []}}
@@ -323,13 +325,14 @@ function renderCoinHistory(){
  const el=$('coinHistory');if(!el)return;const rows=readCoinHistory();
  el.innerHTML=rows.length?rows.map((x,i)=>`<div class="coin-history-row"><span><b>#${i+1}</b><small>${x.t||''}</small></span><b class="coin-history-side ${x.side==='heads'?'heads':'tails'}">${String(x.side||'').toUpperCase()}</b><b class="${x.win?'win':'lose'}">${x.win?'WIN':'LOSE'}</b></div>`).join(''):`<div class="coin-history-empty">NO HISTORY</div>`;
 }
-function coinFlip(pick){
+async function coinFlip(pick){
  if(window.GB_ACTION_BUSY)return;
- const b=wager($("bet")?.value);if(!b)return;
+ const b=gwager($("bet")?.value);if(!b)return;
  const c=$("coin3d"),res=$("res");if(!c||!res)return;
  const head=c.querySelector(".coin-head"),tail=c.querySelector(".coin-tail");if(!head||!tail)return;
  window.GB_ACTION_BUSY=true;
- const result=Math.random()<.5?"heads":"tails",win=result===pick;
+ let SV=null;try{SV=await fnRound("coin",b,{pick})}catch(e){window.GB_ACTION_BUSY=false;return}
+ const result=SV?SV.outcome.result:(Math.random()<.5?"heads":"tails"),win=result===pick;
  const duration=2100,startAngle=0,turns=5,finalAngle=turns*360+(result==="tails"?180:0);
  let start=0,frame=0,settled=false;
  c.classList.add("coin-flipping");c.dataset.face="flipping";c.style.transform=`rotateY(${startAngle}deg)`;res.textContent="FLIPPING…";sfx("flip");
@@ -393,9 +396,32 @@ function settleDraw(b,g){
  sfx("draw");
  return 0;
 }
+// ---- サーバー判定ゲーム: 結果と配当はサーバーが決める(オフライン/ゲスト時は従来どおり端末内) ----
+const fnServerGames=()=>!!(FN_API_URL&&FN_PLAYER_TOKEN);
+let FN_LAST_ROUND=null;
+function fnApplyRound(d){S.coins=Number(d.balance);FN_SERVER_BALANCE=S.coins}
+// 賭け金は表示上だけ引き、実際の精算はサーバーが1回で行う
+function gwager(v){
+  if(!fnServerGames())return wager(v);
+  syncBalanceBar();v=Number(v);if(!Number.isFinite(v)||v<10||v>S.coins)return 0;
+  lastBet=v;S.coins-=v;FN_SERVER_BALANCE-=v;S.wagered+=v;syncBalanceBar();sfx("chip");render();return v}
+async function fnRound(game,b,params){
+  if(!fnServerGames())return null;
+  const token=GB_GAME_TOKEN;
+  try{
+    await FN_SAVE_CHAIN;
+    const d=await fnApi('/game/play',{method:'POST',body:JSON.stringify({game,bet:b,params})});
+    if(token!==GB_GAME_TOKEN){fnApplyRound(d);render();throw new Error('ABORTED')}
+    FN_LAST_ROUND=d;return d;
+  }catch(e){
+    if(e.message!=='ABORTED'){S.coins+=b;FN_SERVER_BALANCE+=b;render();const res=$('res');
+      if(res)res.textContent=({GAME_MAINTENANCE:'このゲームはメンテナンス中です',GAME_DISABLED:'このゲームは停止中です',MAINTENANCE:'メンテナンス中です',INSUFFICIENT_BALANCE:'コインが足りません',LOGIN_REQUIRED:'ログインが必要です'}[e.message])||('エラー: '+e.message)}
+    throw e}}
 function settle(b,p,g){
  syncBalanceBar();
- let net=p-b;S.coins+=p;S.profit+=net;
+ const SR=FN_LAST_ROUND;FN_LAST_ROUND=null;
+ if(SR){p=SR.payout;fnApplyRound(SR)}else S.coins+=p;
+ let net=p-b;S.profit+=net;
  if(p>b){
    S.wins++;
    S.maxwin=Math.max(S.maxwin,net);
@@ -447,7 +473,7 @@ window.FN_MJ_FINISH=async(matchId,mode,rank)=>{
 };
 function fnRoundActive(){return !!(window.FN_MJ_ACTIVE||window.GB_ACTION_BUSY||window.GB_LOTTERY_BUSY||SLOT_BUSY||GB_ROULETTE_BUSY||CRASH.running||(BJ.bet>0&&!BJ.over&&BJ.p?.length))}
 // 中断後に「実行中」が残らないようにする
-function fnResetRound(){window.FN_MJ_ACTIVE=false;window.GB_ACTION_BUSY=false;window.GB_LOTTERY_BUSY=false;SLOT_BUSY=false;GB_ROULETTE_BUSY=false;if(CRASH.raf)cancelAnimationFrame(CRASH.raf);CRASH.running=false;BJ.over=true;BJ.bet=0}
+function fnResetRound(){window.FN_MJ_ACTIVE=false;FN_LAST_ROUND=null;if(fnServerGames())setTimeout(fnSyncServerBalance,400);window.GB_ACTION_BUSY=false;window.GB_LOTTERY_BUSY=false;SLOT_BUSY=false;GB_ROULETTE_BUSY=false;if(CRASH.raf)cancelAnimationFrame(CRASH.raf);CRASH.running=false;BJ.over=true;BJ.bet=0}
 function closeGame(){if(fnRoundActive()&&!confirm('勝負の途中です。閉じると賭けたコインは戻りません。閉じますか？'))return;fnResetRound();if(typeof window.FN_MAHJONG_STOP==="function") window.FN_MAHJONG_STOP();document.body.classList.remove("fn-mahjong-active");fnStopPuchun();GB_GAME_TOKEN++;debugLog("RUNTIME","STOP",{game:GB_RUNTIME.game});window.GB_stopGameRuntime();$("modal").classList.add("hidden");const lobby=document.getElementById("appLobby");if(lobby)lobby.classList.remove("hidden");sfx("click")}
 function betbox(min=10,hideMax=false){
   const max=Math.max(min,S.coins||0);
@@ -492,16 +518,18 @@ function pickLotteryOutcome(){
 }
 function lotteryReward(outcome){return outcome==="JP"?100000:outcome==="GOLD"?10000:outcome==="SILVER"?500:0}
 function lotteryClass(outcome){return outcome==="JP"?"jp":outcome==="GOLD"?"gold":outcome==="SILVER"?"silver":"lose"}
-function lottery(){
+async function lottery(){
  if(window.GB_LOTTERY_BUSY)return;
  const b=100,res=$("res"),btn=document.querySelector(".lottery-draw");
  if(S.coins<b){if(res)res.textContent="NOT ENOUGH COINS";return}
  const reels=[1,2,3,4,5,6].map(i=>$(`lotteryDigit${i}`));
  if(reels.some(e=>!e)){if(res)res.textContent="LOTTERY ERROR";return}
- S.coins-=b;S.wagered+=b;save();render();
+ if(fnServerGames())gwager(b);else{S.coins-=b;S.wagered+=b;save();render()}
  window.GB_LOTTERY_BUSY=true;if(btn)btn.disabled=true;res.textContent="DRAWING…";
- const outcome=pickLotteryOutcome(),reward=lotteryReward(outcome);
- const digits=Array.from({length:6},()=>Math.floor(Math.random()*10));
+ let SV=null;try{SV=await fnRound("lottery",b,{})}catch(e){window.GB_LOTTERY_BUSY=false;if(btn)btn.disabled=false;return}
+ const outcome=SV?SV.outcome.result:pickLotteryOutcome(),reward=lotteryReward(outcome);
+ const digits=SV?SV.outcome.digits:Array.from({length:6},()=>Math.floor(Math.random()*10));
+ const applyLot=()=>{FN_LAST_ROUND=null;if(SV)fnApplyRound(SV)};
  const stopTimes=[900,1300,1700,2100,2500,2900];
  let spinTimer=setInterval(()=>reels.forEach(el=>el.textContent=String(Math.floor(Math.random()*10))),70);
  reels.forEach((el,i)=>{el.classList.remove("lottery-digit-stop");el.classList.add("lottery-digit-spin");setTimeout(()=>{
@@ -513,13 +541,13 @@ function lottery(){
   if(badge){badge.textContent=outcome==="JP"?"★ JACKPOT ★":outcome==="GOLD"?"GOLD":outcome==="SILVER"?"SILVER":"MISS";badge.className=`lottery-outcome ${lotteryClass(outcome)}`}
   if(prize)prize.textContent=reward?`+${fmt(reward)} COIN`:"0 COIN";
   if(reward){
-   S.coins+=reward;S.profit+=reward-b;S.wins++;S.maxwin=Math.max(S.maxwin,reward-b);
+   if(SV)applyLot();else S.coins+=reward;S.profit+=reward-b;S.wins++;S.maxwin=Math.max(S.maxwin,reward-b);
    S.history.unshift({g:"LOTTERY",net:reward-b,bet:b,result:outcome==="JP"?"JP • 100,000 COIN":outcome==="GOLD"?"GOLD • 10,000 COIN":"SILVER • 500 COIN",t:new Date().toLocaleTimeString()});
    S.history=S.history.slice(0,20);save();render();
    if(res)res.textContent=`${outcome==="JP"?"JACKPOT":outcome} • WIN`;
    if(reward>=100000)puchun();else sfx(reward>=10000?"jackpot":"win");
   }else{
-   S.profit-=b;S.history.unshift({g:"LOTTERY",net:-b,bet:b,result:"LOSE",t:new Date().toLocaleTimeString()});
+   if(SV)applyLot();S.profit-=b;S.history.unshift({g:"LOTTERY",net:-b,bet:b,result:"LOSE",t:new Date().toLocaleTimeString()});
    S.history=S.history.slice(0,20);save();render();if(res)res.textContent="MISS";sfx("lose");
   }
   renderLotteryHistory();window.GB_LOTTERY_BUSY=false;if(btn)btn.disabled=false;
@@ -824,16 +852,17 @@ function slotMarkLines(lines){
  document.querySelectorAll(".slot-machine .payline").forEach(e=>e.classList.remove("hit"));
  lines.forEach(i=>{const el=document.querySelectorAll(".slot-machine .payline")[i];if(el)el.classList.add("hit")});
 }
-function spinSlot(){
+async function spinSlot(){
  if(SLOT_BUSY)return;
- const b=wager($("bet")?.value);if(!b)return;
+ const b=gwager($("bet")?.value);if(!b)return;
  const token=GB_GAME_TOKEN,res=$("res"),btn=$("slotSpinBtn"),lever=$("slotLever");
  const reels=[1,2,3].map(i=>$("reel"+i));
  SLOT_BUSY=true;if(btn)btn.disabled=true;if(lever)lever.classList.add("pulled");
  if(res)res.textContent="GOOD LUCK…";
  slotAudio("lever");sfx("click");
  setTimeout(()=>{if(lever)lever.classList.remove("pulled")},320);
- const final=[
+ let SV=null;try{SV=await fnRound("slot",b,{})}catch(e){SLOT_BUSY=false;if(btn)btn.disabled=false;if(lever)lever.classList.remove("pulled");return}
+ const final=SV?SV.outcome.final:[
    [slotPick(),slotPick(),slotPick()],
    [slotPick(),slotPick(),slotPick()],
    [slotPick(),slotPick(),slotPick()]
@@ -960,7 +989,8 @@ function hl(choice){
  };
  requestAnimationFrame(tick);
 }
-function dice(c){let b=wager($("bet").value);if(!b)return;sfx("dice");let d=1+Math.floor(Math.random()*6),ok=c==="exact"?d===6:c==="high"?d>=4:d<=3;$("res").textContent=`🎲 ${d} / ${ok?"WIN":"LOSE"}`;settle(b,ok?Math.floor(b*(c==="exact"?5:2)):0,"HIGH DICE");sfx(ok?"win":"lose");window.GB_ACTION_BUSY=false}
+async function dice(c){if(window.GB_ACTION_BUSY||!$("res"))return;let b=gwager($("bet").value);if(!b)return;window.GB_ACTION_BUSY=true;sfx("dice");let SV=null;try{SV=await fnRound("dice",b,{pick:c})}catch(e){window.GB_ACTION_BUSY=false;return}
+let d=SV?SV.outcome.d:1+Math.floor(Math.random()*6),ok=c==="exact"?d===6:c==="high"?d>=4:d<=3;$("res").textContent=`🎲 ${d} / ${ok?"WIN":"LOSE"}`;settle(b,ok?Math.floor(b*(c==="exact"?5:2)):0,"HIGH DICE");sfx(ok?"win":"lose");window.GB_ACTION_BUSY=false}
 function deck(){let suits=["♠","♥","♦","♣"],ranks=["2","3","4","5","6","7","8","9","10","J","Q","K","A"],d=[];for(let s of suits)for(let r of ranks)d.push({s,r});return d.sort(()=>Math.random()-.5)}
 function val(cards){let total=0,aces=0;cards.forEach(c=>{if(["J","Q","K"].includes(c.r))total+=10;else if(c.r==="A"){total+=11;aces++}else total+=+c.r});while(total>21&&aces--)total-=10;return total}
 let BJ={hands:[],active:0,deck:[],d:[],bet:0,reveal:false,over:false,totalBet:0,split:false,splitHands:[]};
