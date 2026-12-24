@@ -4,7 +4,7 @@ const $=(s,r=document)=>r.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']
 const SUIT={S:'♠',H:'♥',D:'♦',C:'♣'};
 const card=c=>c?`<span class="pk-card ${c[1]==='H'||c[1]==='D'?'red':''}"><b>${c[0]==='T'?'10':c[0]}</b>${SUIT[c[1]]}</span>`:'<span class="pk-card back"></span>';
 const css=document.createElement('style');css.textContent=`
-#fnPoker{position:fixed;inset:0;z-index:9000;background:radial-gradient(circle at 50% 40%,#12402f,#07130f);color:#f3ecd8;font-family:system-ui,sans-serif;display:flex;flex-direction:column;padding:10px;gap:8px;overflow:auto}
+#fnPoker{position:fixed;inset:0;z-index:2147483000;background:radial-gradient(circle at 50% 40%,#12402f,#07130f);color:#f3ecd8;font-family:system-ui,sans-serif;display:flex;flex-direction:column;padding:10px;gap:8px;overflow:auto}
 #fnPoker header{display:flex;justify-content:space-between;align-items:center;font-size:13px;opacity:.85}
 #fnPoker button{background:#1d2f28;color:#f3ecd8;border:1px solid #6b5a2d;border-radius:8px;padding:10px 14px;font-size:15px}
 #fnPoker button.primary{background:#b8923a;color:#1a1306;font-weight:700}
@@ -41,20 +41,21 @@ function render(){
   const toCall=Math.max(0,g.currentBet-me.bet),maxTo=me.stack+me.bet,minTo=Math.min(maxTo,g.currentBet+g.minRaise);
   if(!(raiseTo>=minTo&&raiseTo<=maxTo))raiseTo=minTo;
   const left=Math.max(0,g.msLeft-(Date.now()-lastAt));
+  const T=(ja,en)=>window.FNL?FNL.t(ja,en):ja,nm=(n,id)=>window.fnName?fnName(n,id):esc(n);
   const seats=g.players.map((p,i)=>`<div class="pk-seat ${i===g.turn&&g.street!=='showdown'?'turn':''} ${p.folded||p.out?'folded':''} ${i===g.me?'me':''}">
-    <div><span class="pk-name">${esc(p.name)}</span>${i===g.dealer?'<span class="pk-tag">D</span>':''}${p.allin&&!p.out?'<span class="pk-tag">ALL IN</span>':''}${p.out?'<span class="pk-tag">OUT</span>':''}</div>
+    <div><span class="pk-name">${p.cpu?'🤖 ':''}${nm(p.name,p.playerId)}</span>${i===g.dealer?'<span class="pk-tag">D</span>':''}${p.allin&&!p.out?'<span class="pk-tag">ALL IN</span>':''}${p.out?'<span class="pk-tag">OUT</span>':''}</div>
     <div class="pk-stack">${fmt(p.stack)}</div><div class="pk-bet">${p.bet?'BET '+fmt(p.bet):''} ${esc(p.folded&&!p.out?'FOLD':p.lastAction&&p.lastAction!=='FOLD'?p.lastAction:'')}</div>
     <div class="pk-cards">${p.cards.map(card).join('')}</div>${i===g.turn&&g.street!=='showdown'?`<div class="bar" style="width:${Math.min(100,left/300)}%"></div>`:''}</div>`).join('');
   let res='';
-  if(g.result){const names=id=>esc(g.players.find(p=>p.playerId===id)?.name||'');
-    res='<div class="pk-result">'+g.result.pots.map(p=>`${p.winners.map(w=>names(w.playerId)+' +'+fmt(w.share)).join(' / ')}${p.hand?'（'+esc(p.hand)+'）':''}`).join('<br>')+(g.status==='playing'?`<br><small>次のハンドまで ${Math.ceil(left/1000)}秒</small>`:'')+'</div>'}
+  if(g.result){const names=id=>{const q=g.players.find(p=>p.playerId===id);return q?nm(q.name,q.playerId):''};
+    res='<div class="pk-result">'+g.result.pots.map(p=>`${p.winners.map(w=>names(w.playerId)+' +'+fmt(w.share)).join(' / ')}${p.hand?'（'+esc(p.hand)+'）':''}`).join('<br>')+(g.status==='playing'?`<br><small>${T('次のハンドまで','Next hand in')} ${Math.ceil(left/1000)}${T('秒','s')}</small>`:'')+'</div>'}
   let ctl='';
-  if(g.status==='finished')ctl=`<div class="pk-result">対局終了。残りチップ（${fmt(me.stack)}）は払い出し済みです。<br><button class="primary" data-leave>卓を離れる</button></div>`;
+  if(g.status==='finished')ctl=`<div class="pk-result">${T('対局終了。残りチップは払い出し済みです。','Game over. Your remaining chips have been paid out.')}<br><button class="primary" data-leave>${T('卓を離れる','Leave table')}</button></div>`;
   else if(me.out)ctl='<div class="pk-result">あなたはチップがなくなりました。観戦中です。</div>';
   else if(myTurn)ctl=`<div class="pk-actions"><button data-a="FOLD">FOLD</button>${toCall>0?`<button class="primary" data-a="CALL">CALL ${fmt(Math.min(toCall,me.stack))}</button>`:'<button class="primary" data-a="CHECK">CHECK</button>'}
     ${maxTo>g.currentBet?`<input type="range" id="pkRaise" min="${minTo}" max="${maxTo}" step="${PKSTEP(g)}" value="${raiseTo}"><b id="pkRaiseVal">${fmt(raiseTo)}</b><button data-a="${g.currentBet?'RAISE':'BET'}">${g.currentBet?'RAISE':'BET'}</button><button data-a="ALLIN">ALL IN</button>`:''}</div>`;
   else ctl=`<div class="pk-actions">${g.street==='showdown'?'ショーダウン':'他のプレイヤーの手番です'}</div>`;
-  root.innerHTML=`<header><span>ONLINE HOLD'EM ・ ハンド #${g.handNo} ・ ブラインド ${g.blinds.join('/')}</span><button data-leave>退席</button></header>
+  root.innerHTML=`<header><span>ONLINE HOLD'EM ・ ${T('ハンド','Hand')} #${g.handNo} ・ ${T('ブラインド','Blinds')} ${g.blinds.join('/')}</span><button data-leave>${T('退席','Leave')}</button></header>
     <div class="pk-center"><div>POT <b>${fmt(g.pot)}</b> ・ ${esc(g.street.toUpperCase())}</div><div class="pk-board">${[0,1,2,3,4].map(i=>g.board[i]?card(g.board[i]):'<span class="pk-card" style="opacity:.15"></span>').join('')}</div>${res}</div>
     <div class="pk-seats">${seats}</div>${ctl}<div class="pk-msg" style="min-height:18px;text-align:center;color:#ff9a8a"></div>`;
   root.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>act(b.dataset.a,raiseTo));

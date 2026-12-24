@@ -574,7 +574,7 @@ class Game{
   }
   start(){
     this.players=Array.from({length:this.playerCount},(_,seat)=>({
-      seat,name:seat===0?'YOU':`AI ${seat}`,score:RULES.startPoints,wind:0,roundWind:0,hand:[],melds:[],river:[],paoDaisangen:null,paoDaisuushii:null,nuki:[],
+      seat,name:seat===0?(window.getFnMe?.().name||'YOU'):`AI ${seat}`,admin:seat===0&&!!window.getFnMe?.().admin,score:RULES.startPoints,wind:0,roundWind:0,hand:[],melds:[],river:[],paoDaisangen:null,paoDaisuushii:null,nuki:[],
       riichi:false,doubleRiichi:false,ippatsu:false,temporaryFuriten:false,riichiFuriten:false,forbidden:[],lastDraw:null,rinshanDraw:false,called:false
     }));
     this.startDealer=this.dealer;
@@ -1553,7 +1553,7 @@ class MahjongUI{
         card.classList.toggle('active',g.current===s);
         card.classList.toggle('riichi',p.riichi);
         card.querySelector('i').textContent=WINDS[p.wind];
-        card.querySelector('b').textContent=p.name;
+        card.querySelector('b').innerHTML=dispName(p);
         card.querySelector('strong').textContent=fmt(p.score);
       }
 
@@ -1697,7 +1697,7 @@ class MahjongUI{
     this.lastCallId=ev;
 
     const label={pon:'ポン',chi:'チー',daiminkan:'大明槓',ankan:'暗槓',kakan:'加槓',nuki:'北抜き'}[ev.type]||ev.type;
-    const who=ev.type==='nuki'?`<small>${esc(this.game.players[ev.seat].name)}（${WINDS[this.game.players[ev.seat].wind]}家）</small>`:'';
+    const who=ev.type==='nuki'?`<small>${dispName(this.game.players[ev.seat])}（${WINDS[this.game.players[ev.seat].wind]}家）</small>`:'';
     const tiles=ev.tiles.map(imageTile).join('');
     box.className=`fnm-callcutin seat-${viewOf(ev.seat,this.game.players.length)}`;
     box.innerHTML=`${who}<b class="fnm-call-label">${label}</b><span class="fnm-cut-tiles">${tiles}</span>`;
@@ -1783,7 +1783,7 @@ class MahjongUI{
     ov.classList.remove('hidden');
     ov.innerHTML=`<div class="fnm-result fnm-win-result"><small>${w[0].tsumo?'ツモ':'ロン'}${w.length>1?' / '+(w.length===2?'ダブル':'トリプル')+'ロン':''}</small>
       <h2>${esc(names)}<span>和了</span></h2>
-      ${w.map(x=>`<section class="fnm-win-player"><b>${esc(g.players[x.seat].name)}</b>
+      ${w.map(x=>`<section class="fnm-win-player"><b>${dispName(g.players[x.seat])}</b>
         <div class="fnm-yaku fnm-win-yaku">${x.score.yaku.map(y=>`<span>${esc(y.name)}${y.yakuman?'・役満':'・'+y.han+'翻'}</span>`).join('')}</div>
         <div class="fnm-win-hanfu">${x.score.yakuman?x.score.limit:(x.score.han+'翻 '+x.score.fu+'符')}</div>
         <strong class="fnm-win-score">${esc(this.paymentText(x))}</strong>
@@ -1810,7 +1810,7 @@ class MahjongUI{
     const g=this.game,ov=$(this.host,'#overlay'),rows=g.sessionResult?.players||[];
     ov.classList.remove('hidden');
     ov.innerHTML=`<div class="fnm-result"><small>対局終了</small><h2>${esc(g.sessionResult?.reason||'終局')}</h2>
-      ${rows.map((p,i)=>`<section><b>${i+1}位　${esc(p.name)}</b><strong>${fmt(p.score)}点</strong><p>精算 ${p.final>=0?'+':''}${p.final.toFixed(1)}</p></section>`).join('')}
+      ${rows.map((p,i)=>`<section><b>${i+1}位　${dispName(p)}</b><strong>${fmt(p.score)}点</strong><p>精算 ${p.final>=0?'+':''}${p.final.toFixed(1)}</p></section>`).join('')}
     </div>`;
     this.settleMatch(rows);this.paintSettle();
   }
@@ -1971,8 +1971,15 @@ class MahjongUI{
 }
 function pTxt(p){if(p.riichi)return '立直中';if(p.forbidden.length)return '牌を選んで打牌（食い替え禁止）';return '牌を選んで打牌'}
 
+const dispName=p=>esc(p.name)+((p.admin||p.name==='391x')?'<span class="fn-admin-badge">ADMIN</span>':'');
 let loadToken=0;
+const closeBtn='<button type="button" class="fnm-x" data-x aria-label="閉じる">✕</button>';
+const bindClose=host=>host.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{if(typeof window.closeGame==='function')window.closeGame()});
 const lobbyNote=t=>{const p=document.querySelector('#modalContent .fnm-select-lobby p');if(p)p.textContent=t};
+// ポイント不足: ショップをそのまま開く/ロビーへ戻る
+const lobbyShort=()=>{const box=document.querySelector('#modalContent .fnm-select-lobby');if(!box)return;lobbyNote('麻雀ポイントが足りません（参加費 1,000PT）。ショップで購入できます');
+  if(box.querySelector('.fnm-short'))return;const d=document.createElement('div');d.className='fnm-short';d.innerHTML='<button type="button" data-shop class="primary">ショップでポイントを買う</button><button type="button" data-x>ロビーへ戻る</button>';box.appendChild(d);
+  d.querySelector('[data-shop]').onclick=()=>{if(typeof window.closeGame==='function')window.closeGame();if(typeof window.openGame==='function')window.openGame('shop')};bindClose(box)};
 async function enterMatch(mode){return window.FN_MJ_ENTER?await window.FN_MJ_ENTER(mode):null}
 function loadImage(src){
   return new Promise((ok,ng)=>{
@@ -1984,11 +1991,11 @@ function loadImage(src){
 }
 async function loadSanma(host){
   const token=++loadToken;
-  host.innerHTML=`<section class="fnm-select-lobby fnm-loading" aria-live="polite">
+  host.innerHTML=`<section class="fnm-select-lobby fnm-loading" aria-live="polite">${closeBtn}
     <h2>三人麻雀</h2><p data-load-text>牌山と対局データを準備中…</p>
     <progress data-load-bar max="1" value="0"></progress>
     <div data-load-error hidden><button type="button" data-retry>再試行</button> <button type="button" data-back>戻る</button></div></section>`;
-  const text=$(host,'[data-load-text]'),bar=$(host,'[data-load-bar]');
+  bindClose(host);const text=$(host,'[data-load-text]'),bar=$(host,'[data-load-bar]');
   try{
     // 画面を一度描いてから、実データ(CPU・配牌・牌山)を生成
     await new Promise(r=>setTimeout(r,0));
@@ -2008,7 +2015,7 @@ async function loadSanma(host){
     const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.matchId=matchId;ui.start('sanma',game);
   }catch(err){
     if(token!==loadToken)return;
-    console.error(err);if(err.message==='INSUFFICIENT_POINTS'){safeStart();lobbyNote('麻雀ポイントが足りません（参加費 1,000PT）。ショップで購入できます');return}
+    console.error(err);if(err.message==='INSUFFICIENT_POINTS'){safeStart();lobbyShort();return}
     text.textContent='読み込みに失敗しました。通信状態を確認してください。';
     const box=$(host,'[data-load-error]');box.hidden=false;
     $(box,'[data-retry]').onclick=()=>safeStart('sanma');
@@ -2022,7 +2029,7 @@ function safeStart(mode){
   host.classList.add('fn-mahjong-host');
   if(!mode){
     const card=(id,num,title,info)=>`<button type="button" data-mj-mode="${id}"><em>${num}</em><b>${title}</b><span>${info}</span></button>`;
-    host.innerHTML=`<section class="fnm-select-lobby">
+    host.innerHTML=`<section class="fnm-select-lobby">${closeBtn}
       <div class="fnm-select-brand">FORTUNE NOIR <span>/ MAHJONG</span></div>
       <h2>SELECT TABLE</h2><p>所持 ${window.getMahjongPointsSafe?fmt(window.getMahjongPointsSafe()):'-'} PT ・ 1位から順に払い戻し</p>
       <div class="fnm-select-grid">
@@ -2030,11 +2037,11 @@ function safeStart(mode){
         ${card('sanma','3','三人麻雀','35,000点持ち ・ CPU 2人 ・ 北抜き ・ 参加費1,000PT')}
       </div>
     </section>`;
-    host.querySelectorAll('[data-mj-mode]').forEach(btn=>btn.addEventListener('click',()=>safeStart(btn.dataset.mjMode),{once:true}));
+    host.querySelectorAll('[data-mj-mode]').forEach(btn=>btn.addEventListener('click',()=>safeStart(btn.dataset.mjMode),{once:true}));bindClose(host);
     return;
   }
   if(mode==='sanma'){loadSanma(host);return;}
-  enterMatch(mode).then(matchId=>{const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.matchId=matchId;ui.start(mode)}).catch(err=>{safeStart();lobbyNote(err.message==='INSUFFICIENT_POINTS'?'麻雀ポイントが足りません（参加費 1,000PT）。ショップで購入できます':'開始できませんでした: '+err.message)});
+  enterMatch(mode).then(matchId=>{const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.matchId=matchId;ui.start(mode)}).catch(err=>{safeStart();if(err.message==='INSUFFICIENT_POINTS')lobbyShort();else lobbyNote('開始できませんでした: '+({GAME_MAINTENANCE:'メンテナンス中です',GAME_DISABLED:'このゲームは停止中です',MAINTENANCE:'メンテナンス中です'}[err.message]||err.message))});
 }
 function safeStop(){loadToken++;const host=document.getElementById('modalContent');if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}host?.classList.remove('fn-mahjong-host')}
 window.FN_MAHJONG_START=safeStart;window.FN_MAHJONG_STOP=safeStop;

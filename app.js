@@ -1628,7 +1628,7 @@ window.addEventListener('fn-auth-changed',e=>{if(e.detail?.role==='admin')setTim
     p.innerHTML='<div class="fn-admin-card fn-admin-center">'+
       '<div class="fn-admin-head"><div><small>FORTUNE NOIR / SECURE CONTROL</small><h2>ADMIN CENTER</h2></div><button id="fnAdminClose" type="button">×</button></div>'+ 
       '<div class="fn-admin-tabs">'+
-      '<button data-tab="overview">OVERVIEW</button><button data-tab="players">PLAYERS</button><button data-tab="balance">BALANCE</button><button data-tab="items">ITEMS</button><button data-tab="friends">FRIENDS</button><button data-tab="logs">LOGS</button><button data-tab="games">GAME CONTROL</button><button data-tab="debug">DEBUG</button></div>'+ 
+      '<button data-tab="overview">OVERVIEW</button><button data-tab="players">PLAYERS</button><button data-tab="balance">BALANCE</button><button data-tab="items">ITEMS</button><button data-tab="friends">FRIENDS</button><button data-tab="mail">MAIL</button><button data-tab="logs">LOGS</button><button data-tab="games">GAME CONTROL</button><button data-tab="debug">DEBUG</button></div>'+ 
       '<div id="fnAdminContent"></div><button id="fnAdminLogout" class="fn-admin-logout" type="button">LOGOUT</button></div>';
     document.body.appendChild(p);
     p.querySelector('#fnAdminClose').onclick=()=>p.classList.add('hidden');
@@ -1645,6 +1645,7 @@ window.addEventListener('fn-auth-changed',e=>{if(e.detail?.role==='admin')setTim
     if(currentTab==='balance')return balance();
     if(currentTab==='items')return items();
     if(currentTab==='friends')return adminFriends();
+    if(currentTab==='mail')return window.FN_ADMIN_MAIL(content(),apiAdmin);
     if(currentTab==='logs')return logs();
     if(currentTab==='games')return games();
     if(currentTab==='debug')return debugTab();
@@ -1691,6 +1692,7 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
   function saveProf(x){localStorage.setItem(profileKey,JSON.stringify(x));applyPrefs(x)}
   // 保存した設定を実際の動作に反映する
   function applyPrefs(x){
+    try{window.FNL?.refresh()}catch(_){}
     S.sound=x.sound!==false;localStorage.setItem(KEY,JSON.stringify(S));
     const b=document.getElementById('sound');if(b)b.textContent=S.sound?'🔊':'🔇';
     document.documentElement.classList.toggle('fn-reduced-motion',!!x.reducedMotion);
@@ -1761,6 +1763,23 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
       return await window.FN_API_REQUEST(path,opts,tok);
     }
   }
+  window.fnName=(name,id)=>esc(name)+((id==='391x'||name==='391x')?'<span class="fn-admin-badge">ADMIN</span>':'');
+  window.FN_OPEN_SOCIAL=t=>openSocial(t);
+  window.getFnMe=()=>({name:window.__FN_AUTH_ROLE==='admin'?'391x':(prof().name||'YOU'),admin:window.__FN_AUTH_ROLE==='admin'});
+  const T=(ja,en)=>window.FNL?FNL.t(ja,en):ja;
+  const activityLabel=f=>{const a=f.activity||'';if(a==='poker:playing')return T('ポーカー対戦中','IN POKER GAME');if(a==='poker:waiting')return T('ルーム待機中','IN LOBBY ROOM');if(a.startsWith('mahjong:'))return T('麻雀ルーム','IN MAHJONG ROOM');return f.online?T('オンライン','ONLINE'):T('オフライン','OFFLINE')};
+  const friendRow=f=>'<div class="friend-row" data-fid="'+esc(f.player_id)+'"><span><i class="fn-presence-dot '+(f.online?'online':'offline')+'"></i>'+fnName(f.name,f.player_id)+'</span><small class="fn-fstatus">'+activityLabel(f)+'</small><button data-friend-remove="'+esc(f.player_id)+'">'+T('削除','REMOVE')+'</button></div>';
+  // フレンド一覧を数秒ごとに自動更新(人数の増減があるときだけ作り直す)
+  function watchFriends(){
+    clearInterval(window.__FN_FRIEND_TIMER);
+    window.__FN_FRIEND_TIMER=setInterval(async()=>{
+      const o=document.getElementById('socialOverlay'),list=document.getElementById('friendList');
+      if(!o||o.classList.contains('hidden')||!list){clearInterval(window.__FN_FRIEND_TIMER);return}
+      try{const fr=(await fnApi('/friends/list')).friends||[];const cur=[...list.querySelectorAll('[data-fid]')].map(x=>x.dataset.fid).sort().join(),now=fr.map(x=>x.player_id).sort().join();
+        if(cur!==now){if(!(document.activeElement&&document.activeElement.id==='friendSearch'))openSocial('friends');return}
+        for(const f of fr){const row=list.querySelector('[data-fid="'+CSS.escape(f.player_id)+'"]');if(!row)continue;row.querySelector('.fn-presence-dot').className='fn-presence-dot '+(f.online?'online':'offline');row.querySelector('.fn-fstatus').textContent=activityLabel(f)}
+      }catch(_){}
+    },4000)}
   async function openSocial(type){
     const o=document.getElementById('socialOverlay'),p=document.getElementById('socialPanel');
     o.classList.remove('hidden');
@@ -1775,11 +1794,12 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
     }else if(type==='friends'){
       let friends=[],requests={incoming:[],outgoing:[]};
       try{friends=(await fnApi('/friends/list')).friends||[];requests=await fnApi('/friends/requests')}catch(e){p.innerHTML='<h2>FRIENDS</h2><p>FAILED: '+esc(e.message||e)+'</p><button id="closeF">CLOSE</button>';document.getElementById('closeF').onclick=()=>o.classList.add('hidden');return}
-      p.innerHTML='<h2>FRIENDS</h2><label>SEARCH PLAYER</label><div class="socialActions"><input id="friendSearch" maxlength="16" placeholder="PLAYER NAME"><button class="primary" id="searchFriend">SEARCH</button></div><div id="friendSearchStatus"></div><div id="friendSearchResults"></div><h3>FRIEND REQUESTS</h3><div id="friendRequests">'+(requests.incoming||[]).map(r=>'<div class="friend-row"><span>'+esc(r.name)+'</span><button data-rid="'+Number(r.id)+'" data-act="accept">ACCEPT</button><button data-rid="'+Number(r.id)+'" data-act="reject">REJECT</button></div>').join('')+(requests.incoming?.length?'':'<div class="fn-admin-note">NO PENDING REQUESTS</div>')+'</div><h3>FRIEND LIST</h3><div id="friendList">'+(friends.length?friends.map(f=>'<div class="friend-row"><span><i class="fn-presence-dot '+(f.online?'online':'offline')+'"></i>'+esc(f.name)+'</span><small>'+(f.online?'ONLINE':'OFFLINE')+'</small><button data-friend-remove="'+esc(f.player_id)+'">REMOVE</button></div>').join(''):'<div class="fn-admin-note">NO FRIENDS YET</div>')+'</div><div class="socialActions"><button id="closeF">CLOSE</button></div>';
+      p.innerHTML='<h2>FRIENDS</h2><label>SEARCH PLAYER</label><div class="socialActions"><input id="friendSearch" maxlength="16" placeholder="PLAYER NAME"><button class="primary" id="searchFriend">SEARCH</button></div><div id="friendSearchStatus"></div><div id="friendSearchResults"></div><h3>FRIEND REQUESTS</h3><div id="friendRequests">'+(requests.incoming||[]).map(r=>'<div class="friend-row"><span>'+esc(r.name)+'</span><button data-rid="'+Number(r.id)+'" data-act="accept">ACCEPT</button><button data-rid="'+Number(r.id)+'" data-act="reject">REJECT</button></div>').join('')+(requests.incoming?.length?'':'<div class="fn-admin-note">NO PENDING REQUESTS</div>')+'</div><h3>FRIEND LIST</h3><div id="friendList">'+(friends.length?friends.map(friendRow).join(''):'<div class="fn-admin-note">NO FRIENDS YET</div>')+'</div><div class="socialActions"><button id="closeF">CLOSE</button></div>';
+      watchFriends();
       const search=async()=>{
         const q=document.getElementById('friendSearch').value.trim(),st=document.getElementById('friendSearchStatus'),res=document.getElementById('friendSearchResults');res.innerHTML='';
         if(!q){st.textContent='PLAYER NAMEを入力してください';return} st.textContent='SEARCHING...';
-        try{const d=await fnApi('/players/search?'+new URLSearchParams({q})),rows=d.players||[];if(!rows.length){st.textContent='PLAYER NOT FOUND';return}st.textContent=rows.length+' PLAYER FOUND';res.innerHTML=rows.map(x=>'<div class="friend-row"><span>'+esc(x.name)+'</span><button class="primary" data-add-name="'+esc(x.name)+'">ADD FRIEND</button></div>').join('');
+        try{const d=await fnApi('/players/search?'+new URLSearchParams({q})),rows=d.players||[];if(!rows.length){st.textContent='PLAYER NOT FOUND';return}st.textContent=rows.length+' PLAYER FOUND';res.innerHTML=rows.map(x=>'<div class="friend-row"><span>'+fnName(x.name,x.player_id)+'</span><button class="primary" data-add-name="'+esc(x.name)+'">ADD FRIEND</button></div>').join('');
           res.querySelectorAll('[data-add-name]').forEach(btn=>btn.onclick=async()=>{const name=btn.getAttribute('data-add-name');btn.disabled=true;try{await fnApi('/friends/request',{method:'POST',body:JSON.stringify({targetName:name})});st.textContent='FRIEND REQUEST SENT: '+name;btn.textContent='SENT'}catch(e){st.textContent='FAILED: '+(e.message||e);btn.disabled=false}})
         }catch(e){st.textContent='SEARCH FAILED: '+(e.message||e)}
       };
@@ -1805,9 +1825,20 @@ function esc(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&
     const host=room.host_player_id===me;
     const allReady=(room.members||[]).every(m=>!!m.ready);
     const minPlayers=room.game_type==='poker'?2:3;
-    p.innerHTML='<h2>POKER ROOM</h2><div class="roomCode"><small>ROOM CODE</small><strong>'+esc(room.code)+'</strong></div><div><small>HOST: '+esc(room.members.find(m=>m.player_id===room.host_player_id)?.name||room.host_player_id)+'</small></div><div id="roomPlayers">'+(room.members||[]).map(m=>'<div class="friend-row"><span>'+esc(m.name)+'</span><small>'+ (m.ready?'READY':'WAITING') +'</small></div>').join('')+'</div><div class="socialActions"><button class="primary" id="readyRoom">READY</button>'+(host?'<button id="startRoom">START</button>':'')+'<button id="leaveRoom">LEAVE</button></div><div id="roomStatus" class="fn-admin-note">'+(room.status==='playing'?'ROOM STARTED':((room.members||[]).length+' / '+room.max_players+' PLAYERS • MIN '+minPlayers+(allReady?' • READY':' • WAITING')))+'</div><div id="roomInvites"></div>';
+    p.innerHTML='<h2>POKER ROOM</h2><div class="roomCode"><small>ROOM CODE</small><strong>'+esc(room.code)+'</strong></div><div><small>HOST: '+esc(room.members.find(m=>m.player_id===room.host_player_id)?.name||room.host_player_id)+'</small></div><div id="roomPlayers">'+(room.members||[]).map(m=>'<div class="friend-row" data-pid="'+esc(m.player_id)+'"><span>'+(m.cpu?'🤖 ':'')+fnName(m.name,m.player_id)+'</span><small>'+ (m.ready?'READY':'WAITING') +'</small>'+(m.cpu&&host&&room.status==='waiting'?'<button data-cpu-remove="'+esc(m.player_id)+'">×</button>':'')+'</div>').join('')+'</div><div class="socialActions"><button class="primary" id="readyRoom">READY</button>'+(host?'<button id="startRoom">START</button>':'')+'<button id="leaveRoom">LEAVE</button></div><div id="roomStatus" class="fn-admin-note">'+(room.status==='playing'?'ROOM STARTED':((room.members||[]).length+' / '+room.max_players+' PLAYERS • MIN '+minPlayers+(allReady?' • READY':' • WAITING')))+'</div><div id="roomInvites"></div>';
     document.getElementById('readyRoom').onclick=async()=>{try{const d=await fnApi('/rooms/ready',{method:'POST',body:JSON.stringify({ready:true})});renderRoom(d.room)}catch(e){alert(e.message)}};
-    if(host)document.getElementById('startRoom').onclick=async()=>{try{const d=await fnApi('/rooms/start',{method:'POST'});renderRoom(d.room)}catch(e){document.getElementById('roomStatus').textContent='START FAILED: '+(e.message||e)}};
+    const goTable=()=>{if(room.game_type==='poker'){document.getElementById('socialOverlay').classList.add('hidden');window.FN_POKER_OPEN()}};
+    if(host)document.getElementById('startRoom').onclick=async()=>{const st=document.getElementById('roomStatus');st.textContent=T('卓を準備中…','Preparing the table…');
+      try{const d=await fnApi('/rooms/start',{method:'POST'});if(d.room.status==='playing'&&d.room.game_type==='poker'){document.getElementById('socialOverlay').classList.add('hidden');window.FN_POKER_OPEN()}else renderRoom(d.room)}
+      catch(e){const msg={NOT_ENOUGH_PLAYERS:T('人数が足りません。CPUを追加するか友達を招待してください','Not enough players. Add a CPU or invite a friend.'),NOT_ENOUGH_COINS:T('買い入れのコインが足りないプレイヤーがいます','A player does not have enough coins for the buy-in.'),GAME_MAINTENANCE:T('メンテナンス中です','Under maintenance'),GAME_DISABLED:T('このゲームは停止中です','This game is disabled')}[e.message]||e.message;st.textContent=T('開始できません: ','Cannot start: ')+msg}};
+    if(host&&room.status==='waiting'&&room.game_type==='poker'){const cb=document.createElement('button');cb.id='addCpu';cb.textContent='＋ CPU';cb.onclick=async()=>{try{const d=await fnApi('/rooms/cpu/add',{method:'POST'});renderRoom(d.room)}catch(e){document.getElementById('roomStatus').textContent=e.message==='ROOM_FULL'?T('満席です','The room is full'):e.message}};document.querySelector('.socialActions')?.prepend(cb)}
+    p.querySelectorAll('[data-cpu-remove]').forEach(b=>b.onclick=async()=>{try{const d=await fnApi('/rooms/cpu/remove',{method:'POST',body:JSON.stringify({playerId:b.dataset.cpuRemove})});renderRoom(d.room)}catch(e){}});
+    // 他の人の操作(参加・準備・開始)を2秒ごとに反映。開始されたら自動で卓を開く
+    clearInterval(window.__FN_ROOM_TIMER);
+    window.__FN_ROOM_TIMER=setInterval(async()=>{const ov=document.getElementById('socialOverlay');if(!ov||ov.classList.contains('hidden')||!document.getElementById('roomPlayers')){clearInterval(window.__FN_ROOM_TIMER);return}
+      try{const d=await fnApi('/rooms/current'),r2=d.room;if(!r2){clearInterval(window.__FN_ROOM_TIMER);openSocial('room');return}
+        if(r2.status==='playing'&&r2.game_type==='poker'){clearInterval(window.__FN_ROOM_TIMER);ov.classList.add('hidden');window.FN_POKER_OPEN();return}
+        const sig=x=>x.members.map(m=>m.player_id+m.ready).join()+x.status;if(sig(r2)!==sig(room))renderRoom(r2)}catch(_){}},2000);
     document.getElementById('leaveRoom').onclick=async()=>{try{await fnApi('/rooms/leave',{method:'POST'});openSocial('room')}catch(e){alert(e.message)}};
     const refreshBtn=document.createElement('button');refreshBtn.id='refreshRoom';refreshBtn.textContent='REFRESH';refreshBtn.onclick=()=>openSocial('room');document.querySelector('.socialActions')?.prepend(refreshBtn);
     try{const f=(await fnApi('/friends/list')).friends||[];const inv=document.getElementById('roomInvites');if(host&&f.length){inv.innerHTML='<h3>INVITE FRIEND</h3>'+f.map(x=>'<div class="friend-row"><span>'+esc(x.name)+'</span><button data-invite="'+esc(x.player_id)+'">INVITE</button></div>').join('');inv.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{await fnApi('/rooms/invite',{method:'POST',body:JSON.stringify({targetId:b.dataset.invite})});b.textContent='SENT';b.disabled=true}catch(e){b.textContent='FAILED'}})}}catch(_){ }

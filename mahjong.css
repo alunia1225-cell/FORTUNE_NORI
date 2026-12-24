@@ -1504,3 +1504,10 @@
 .fn-mahjong-host .fnm-scoregrid [data-center-seat="2"]{width:84px!important}
 /* 操作ボタンを自分の副露・北抜きから離す */
 .fn-mahjong-host .fnm-ops{right:180px!important;bottom:180px!important}
+
+/* ロビーの閉じるボタン・ポイント不足の案内 */
+.fn-mahjong-host .fnm-select-lobby{position:relative}
+.fn-mahjong-host .fnm-x{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid #6b5a2d;background:#1a1409;color:#f3ecd8;font-size:18px;cursor:pointer}
+.fn-mahjong-host .fnm-short{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.fn-mahjong-host .fnm-short button{padding:12px 18px;border-radius:10px;border:1px solid #6b5a2d;background:#1d2f28;color:#f3ecd8;font-size:15px;cursor:pointer}
+.fn-mahjong-host .fnm-short button.primary{background:#b8923a;color:#1a1306;font-weight:700}

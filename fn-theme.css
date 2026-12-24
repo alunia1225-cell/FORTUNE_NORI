@@ -1,0 +1,67 @@
+/* FORTUNE NOIR テーマ(既存のデザインを土台に、見やすさと統一感を強化) */
+:root{--fn-gold:#e3c675;--fn-gold-d:#ad8a37;--fn-line:#2a2d30;--fn-line-g:#68552c;--fn-ink:#090a0b;--fn-card:linear-gradient(150deg,#16171a,#0a0b0c);--fn-glow:0 0 0 1px rgba(227,198,117,.25),0 10px 28px rgba(0,0,0,.45)}
+html{-webkit-text-size-adjust:100%}
+body{font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+button{-webkit-tap-highlight-color:transparent;transition:transform .12s ease,box-shadow .2s ease,border-color .2s ease,background .2s ease}
+button:active:not(:disabled){transform:scale(.97)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--fn-gold);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+/* ロビー上部バー: ブランド左、メール・言語ボタン右 */
+body #appLobby.appLobby .lobbyBar{position:sticky;top:0;z-index:30;height:auto!important;min-height:56px!important;display:flex!important;border-radius:0!important;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:linear-gradient(#0a0b0c,#0a0b0cd9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid #1d2023}
+body #appLobby.appLobby .lobbyBar>b{flex:1;font-size:18px!important;letter-spacing:.14em;text-align:left}
+body #appLobby.appLobby .lobbyBar>b small{display:block;letter-spacing:.22em;font-size:9px!important;opacity:.7}
+body #appLobby.appLobby .lobbyBar:after{display:none!important}
+body #appLobby.appLobby .lobbyBar button{min-width:40px!important;font-size:14px!important;padding:0 10px}
+.fn-mailbtn,.fn-langbtn{min-height:40px;min-width:40px;background:linear-gradient(#17181a,#0c0d0e)!important;border:1px solid var(--fn-line-g)!important;color:#f3ecd8!important;border-radius:12px!important;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+.fn-mailbtn:hover,.fn-langbtn:hover{border-color:var(--fn-gold)!important}
+
+/* 挨拶・残高 */
+.welcome{padding:18px 6px}
+.welcomeCopy h2{font-size:clamp(28px,8vw,40px);line-height:1.12}
+.welcomeBalance,.welcomePoints,.welcomeChips{border-radius:14px;border-color:var(--fn-line-g);background:linear-gradient(150deg,#17160f,#08090a);box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.welcomeBalance b{font-size:20px}
+
+/* タブ */
+#lobbyTabs{display:flex;gap:8px;overflow-x:auto;padding:12px 4px;scrollbar-width:none}
+#lobbyTabs::-webkit-scrollbar{display:none}
+#lobbyTabs button{flex:0 0 auto;min-height:42px;padding:0 18px;border-radius:999px;border:1px solid var(--fn-line);background:#0d0e10;color:#cfc7b2;font-size:13px;letter-spacing:.04em}
+#lobbyTabs button.active{background:linear-gradient(#e3c675,#ad8a37);color:#14100a;border-color:transparent;font-weight:800;box-shadow:0 4px 14px rgba(227,198,117,.3)}
+
+/* ゲームカード */
+.lobbyGrid{gap:12px;padding:4px 2px 80px}
+.lobbyGrid button{border-radius:16px;border:1px solid var(--fn-line);background:var(--fn-card);box-shadow:0 8px 22px rgba(0,0,0,.35);overflow:hidden}
+.lobbyGrid button::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 85% 10%,rgba(227,198,117,.13),transparent 55%);pointer-events:none}
+.lobbyGrid button:hover{border-color:var(--fn-line-g);box-shadow:var(--fn-glow)}
+.lobbyGrid button b{font-size:15px;letter-spacing:.03em;line-height:1.3}
+.lobbyGrid button small{font-size:11px;opacity:.7;line-height:1.4}
+.lobbyGrid button em{margin-top:8px;font-style:normal;font-weight:800;font-size:12px;color:#14100a;background:linear-gradient(#e3c675,#ad8a37);border-radius:999px;padding:5px 12px}
+
+/* ゲーム画面・モーダル */
+.modal{backdrop-filter:blur(6px)}
+.modal button{min-height:44px;border-radius:12px}
+.modal .primary,button.primary{background:linear-gradient(#e8cd80,#ad8a37);color:#14100a;font-weight:800;border:0;box-shadow:0 6px 18px rgba(173,138,55,.35)}
+.modal h2{letter-spacing:.06em}
+.exchange-grid button,.chipBtn{border-radius:12px;min-height:64px;font-size:12px}
+input[type=range]{accent-color:#e3c675}
+input,select,textarea{border-radius:10px}
+
+/* ソーシャル(フレンド・ルーム・設定)・管理画面 */
+#socialPanel{border-radius:18px}
+#socialPanel .friend-row{display:flex;align-items:center;gap:8px;padding:10px 12px;margin:6px 0;border:1px solid var(--fn-line);border-radius:12px;background:#0c0d0e}
+#socialPanel .friend-row>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#socialPanel .friend-row small{opacity:.75}
+#socialPanel .socialActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#socialPanel button{min-height:42px;border-radius:10px}
+.fn-presence-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}.fn-presence-dot.online{background:#59d97b;box-shadow:0 0 8px #59d97b}.fn-presence-dot.offline{background:#555}
+.roomCode strong{font-size:34px;letter-spacing:.3em;color:var(--fn-gold)}
+.fn-admin-tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}.fn-admin-tabs button{flex:0 0 auto}
+
+/* 麻雀ロビー・ポーカー卓を同じ配色に */
+.fn-mahjong-host .fnm-select-lobby{background:radial-gradient(circle at 50% 0,#292315,#0c0d0d 60%);border:1px solid var(--fn-line-g);border-radius:18px;padding:24px 16px}
+.fn-mahjong-host .fnm-select-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.fn-mahjong-host .fnm-select-grid button{border-radius:16px;border:1px solid var(--fn-line-g);background:var(--fn-card);color:#f3ecd8;padding:18px 14px;cursor:pointer;display:flex;flex-direction:column;gap:6px;align-items:center}
+.fn-mahjong-host .fnm-select-grid button:hover{box-shadow:var(--fn-glow)}
+.fn-mahjong-host .fnm-select-grid button b{font-size:18px}.fn-mahjong-host .fnm-select-grid button span{font-size:12px;opacity:.75;line-height:1.5}
+@media (max-width:420px){.lobbyGrid button{min-height:150px}.welcome{grid-template-columns:minmax(0,1fr) 84px}.welcomeFinance{grid-column:1/-1;order:3}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
