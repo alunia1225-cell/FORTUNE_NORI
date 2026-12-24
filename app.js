@@ -243,18 +243,22 @@ function crashPickPoint(){
  const r=Math.random();
  return Math.max(1.01,Math.min(100,1+(-Math.log(Math.max(.0001,1-r)))*2.25));
 }
-function crashStart(){
+async function crashStart(){
  if(CRASH.running)return;
- const b=wager($("bet")?.value);if(!b)return;
+ const b=gwager($("bet")?.value);if(!b)return;
  const token=GB_GAME_TOKEN,path=$("crashLine"),area=$("crashArea"),dot=$("crashDot"),xEl=$("crashX"),res=$("res"),chart=$("crashChart");
  if(!path||!area||!dot||!xEl||!res||!chart){debugLog("ERROR","CRASH DOM MISSING",{path:!!path,area:!!area,dot:!!dot,x:!!xEl});return;}
- CRASH={running:true,x:1,bet:b,t:0,raf:null,token,crashPoint:crashPickPoint(),points:[],seed:Math.random()*1000};
+ const SRV=fnServerGames();
+ CRASH={running:true,x:1,bet:b,t:0,raf:null,token,crashPoint:SRV?Infinity:crashPickPoint(),points:[],seed:Math.random()*1000,srv:SRV,lastPoll:0,polling:false,cashing:false};
+ if(SRV){try{await FN_SAVE_CHAIN;const d=await fnApi("/game/crash/start",{method:"POST",body:JSON.stringify({bet:b})});FN_SERVER_BALANCE=Number(d.balance)}catch(e){CRASH.running=false;S.coins+=b;FN_SERVER_BALANCE+=b;render();res.textContent=({GAME_MAINTENANCE:"このゲームはメンテナンス中です",GAME_DISABLED:"このゲームは停止中です",MAINTENANCE:"メンテナンス中です",INSUFFICIENT_BALANCE:"コインが足りません"})[e.message]||("エラー: "+e.message);return}
+  if(CRASH.token!==token)return}
  path.setAttribute("d","");area.setAttribute("d","");xEl.textContent="1.00x";res.textContent="FLYING…";chart.classList.remove("crash-hit","crash-cashed");sfx("click");
  const start=performance.now(),curveSpeed=.82,shape=Math.random()*.75+.72;
  const draw=now=>{
    if(!CRASH.running||!gbAlive(token)||CRASH.token!==token)return;
    const elapsed=(now-start)/1000;CRASH.t=elapsed;
    const visibleX=1+Math.exp(curveSpeed*elapsed)-1;
+   if(CRASH.srv&&!CRASH.polling&&!CRASH.cashing&&now-CRASH.lastPoll>300){CRASH.polling=true;CRASH.lastPoll=now;fnApi("/game/crash/status",{method:"POST",body:"{}"}).then(d=>{CRASH.polling=false;if(d.crashed&&CRASH.running&&CRASH.token===token){FN_LAST_ROUND={payout:0,balance:d.balance};CRASH.crashPoint=d.crashPoint}}).catch(()=>{CRASH.polling=false})}
    CRASH.x=Math.min(CRASH.crashPoint,visibleX);xEl.textContent=CRASH.x.toFixed(2)+"x";
    const W=620,H=300,L=18,R=12,T=18,B=22,uw=W-L-R,uh=H-T-B;
    const px=L+uw*Math.min(.995,elapsed/8.5);
@@ -272,8 +276,15 @@ function crashStart(){
  };
  CRASH.raf=requestAnimationFrame(draw);
 }
-function crashCashout(){
- if(!CRASH.running)return;
+async function crashCashout(){
+ if(!CRASH.running||CRASH.cashing)return;
+ if(CRASH.srv){
+  CRASH.cashing=true;cancelAnimationFrame(CRASH.raf);const t=CRASH.t,res=$("res"),chart=$("crashChart"),token=CRASH.token,bet=CRASH.bet;
+  try{const d=await fnApi("/game/crash/cashout",{method:"POST",body:JSON.stringify({t})});CRASH.running=false;
+   if(d.crashed){FN_LAST_ROUND={payout:0,balance:d.balance};if(res)res.textContent=`CRASHED @ ${Number(d.crashPoint).toFixed(2)}x`;if(chart)chart.classList.add("crash-hit");addCrashHistory(d.crashPoint);settle(bet,0,"CRASH");sfx("crash")}
+   else{FN_LAST_ROUND={payout:d.payout,balance:d.balance};if(res)res.textContent=`CASH OUT @ ${d.mult.toFixed(2)}x  +${fmt(d.payout)}`;if(chart)chart.classList.add("crash-cashed");settle(bet,d.payout,"CRASH");sfx("win")}}
+  catch(e){CRASH.running=false;if(res)res.textContent="エラー: "+e.message;fnSyncServerBalance()}
+  return}
  CRASH.running=false;cancelAnimationFrame(CRASH.raf);
  const payout=Math.floor(CRASH.bet*CRASH.x),res=$("res"),chart=$("crashChart");
  if(res)res.textContent=`CASH OUT @ ${CRASH.x.toFixed(2)}x  +${fmt(payout)}`;
@@ -387,7 +398,7 @@ function showOutcome(kind,game,amount,multiplier,net){
  setTimeout(()=>{el.classList.remove("show");setTimeout(()=>el.remove(),300)},2000);
 }
 function settleDraw(b,g){
- S.coins+=b;
+ const SR=FN_LAST_ROUND;FN_LAST_ROUND=null;if(SR)fnApplyRound(SR);else S.coins+=b;
  S.profit+=0;
  S.history.unshift({g,net:0,t:new Date().toLocaleTimeString()});
  S.history=S.history.slice(0,20);
@@ -511,9 +522,9 @@ const LOTTERY_SECTORS={
 };
 function pickLotteryOutcome(){
  const r=Math.random();
- if(r<0.0005)return "JP";
- if(r<0.0205)return "GOLD";
- if(r<0.15)return "SILVER";
+ if(r<0.00002)return "JP";
+ if(r<0.00152)return "GOLD";
+ if(r<0.14752)return "SILVER";
  return "LOSE";
 }
 function lotteryReward(outcome){return outcome==="JP"?100000:outcome==="GOLD"?10000:outcome==="SILVER"?500:0}
@@ -915,13 +926,14 @@ function renderHighLowHistory(){
    return `<div class="hl-history-row"><span>#${i+1} <small>${x.t||""}</small></span><b class="hl-${side}">${label} ${v>=0?"+":""}${v.toFixed(1)}</b></div>`;
  }).join(""):`<div class="hl-history-empty">NO HISTORY</div>`;
 }
-function hl(choice){
+async function hl(choice){
  if(window.GB_ACTION_BUSY)return;
- const b=wager($("bet")?.value);if(!b)return;
+ const b=gwager($("bet")?.value);if(!b)return;
  const token=GB_GAME_TOKEN,line=$("hlLine"),area=$("hlArea"),dot=$("hlDot"),vEl=$("hlValue"),dotVal=$("hlDotValue"),res=$("res"),chart=$("hlChart");
  if(!line||!area||!dot||!vEl||!res||!chart){return}
  window.GB_ACTION_BUSY=true;
- const finalValue=Math.round((Math.random()*1998-999))/10;
+ let SV=null;try{SV=await fnRound("highlow",b,{pick:choice})}catch(e){window.GB_ACTION_BUSY=false;return}
+ const finalValue=SV?SV.outcome.value:Math.round((Math.random()*1998-999))/10;
  const side=finalValue>0?"high":finalValue<0?"low":"draw";
  const win=side==="draw"?!1:(choice===side);
  const start=performance.now(),duration=12000;
@@ -1014,7 +1026,33 @@ function bjRender(){
  $("bjbet").textContent=fmt(BJ.bet);
 }
 function bjActions(on){["bjhit","bjstand","bjdouble"].forEach(id=>$(id).disabled=!on)}
+let BJ_BUSY=false;
+async function bjServer(action){
+  if(BJ_BUSY)return;BJ_BUSY=true;let spent=0;
+  try{
+    if(action==="deal"){spent=gwager($("bet").value);if(!spent)return;$("bjdeal").disabled=true;bjActions(false)}
+    else if(action==="double"){if(BJ.over||S.coins<BJ.bet)return;spent=BJ.bet;S.coins-=spent;FN_SERVER_BALANCE-=spent;S.wagered+=spent;render();sfx("chip")}
+    else if(BJ.over)return;
+    await FN_SAVE_CHAIN;
+    const d=await fnApi("/game/blackjack",{method:"POST",body:JSON.stringify({action,bet:spent})});
+    BJ={p:d.p,d:d.d,bet:d.bet,reveal:d.over,over:d.over,split:false,hands:[],active:0,totalBet:d.bet};
+    if(action==="deal")sfx("deal");else sfx("card");
+    bjRender();
+    if(d.over){
+      FN_LAST_ROUND={payout:d.payout,balance:d.balance};
+      if(d.payout===d.bet&&val(d.p)===val(d.d)&&val(d.p)<=21)settleDraw(d.bet,"BLACKJACK");else settle(d.bet,d.payout,"BLACKJACK");
+      sfx(d.payout>d.bet?(val(d.p)===21&&d.p.length===2?"jackpot":"win"):"lose");if(d.payout>d.bet&&d.p.length===2&&val(d.p)===21)puchun();
+      bjActions(false);$("bjdeal").disabled=false;
+    }else{fnApplyRound(d);render();bjActions(true)}
+  }catch(e){
+    if(spent){S.coins+=spent;FN_SERVER_BALANCE+=spent;render()}
+    const res=$("res"),msg=({GAME_MAINTENANCE:"このゲームはメンテナンス中です",GAME_DISABLED:"このゲームは停止中です",MAINTENANCE:"メンテナンス中です",INSUFFICIENT_BALANCE:"コインが足りません",NO_ACTIVE_ROUND:"進行中のゲームがありません"})[e.message]||("エラー: "+e.message);if(res)res.textContent=msg;
+    if(action==="deal"){$("bjdeal").disabled=false}else bjActions(!BJ.over);
+    if(e.message==="NO_ACTIVE_ROUND"){BJ.over=true;bjActions(false);$("bjdeal").disabled=false;fnSyncServerBalance()}
+  }finally{BJ_BUSY=false}
+}
 function bjDeal(){
+ if(fnServerGames())return bjServer("deal");
  const b=wager($("bet").value);if(!b)return;
  BJ={deck:deck(),p:[],d:[],bet:b,reveal:false,over:false,split:false,hands:[],active:0,totalBet:b};
  BJ.p=[BJ.deck.pop(),BJ.deck.pop()];BJ.d=[BJ.deck.pop(),BJ.deck.pop()];
@@ -1022,9 +1060,9 @@ function bjDeal(){
  if(BJ.p.length===2&&val(BJ.p)===21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,Math.floor(BJ.bet*2.5),"BLACKJACK");sfx("jackpot");puchun();bjActions(false);$("bjdeal").disabled=false;return}
  bjActions(true);
 }
-function bjHit(){if(BJ.over)return;const hand=BJ.split?BJ.hands[BJ.active]:BJ.p;hand.push(BJ.deck.pop());sfx("card");bjRender();if(val(hand)>21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,0,"BLACKJACK");sfx("lose");bjActions(false);$("bjdeal").disabled=false}else if(val(hand)===21)bjStand()}
-function bjStand(){if(BJ.over)return;BJ.reveal=true;while(val(BJ.d)<17){BJ.d.push(BJ.deck.pop());sfx("card")}BJ.over=true;bjRender();bjResolve()}
-function bjDouble(){if(BJ.over||S.coins<BJ.bet)return;S.coins-=BJ.bet;S.wagered+=BJ.bet;save();syncBalanceBar();BJ.bet*=2;BJ.p.push(BJ.deck.pop());sfx("chip");if(val(BJ.p)>21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,0,"BLACKJACK");sfx("lose");bjActions(false);$("bjdeal").disabled=false;return}bjStand()}
+function bjHit(){if(fnServerGames())return bjServer("hit");if(BJ.over)return;const hand=BJ.split?BJ.hands[BJ.active]:BJ.p;hand.push(BJ.deck.pop());sfx("card");bjRender();if(val(hand)>21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,0,"BLACKJACK");sfx("lose");bjActions(false);$("bjdeal").disabled=false}else if(val(hand)===21)bjStand()}
+function bjStand(){if(fnServerGames())return bjServer("stand");if(BJ.over)return;BJ.reveal=true;while(val(BJ.d)<17){BJ.d.push(BJ.deck.pop());sfx("card")}BJ.over=true;bjRender();bjResolve()}
+function bjDouble(){if(fnServerGames())return bjServer("double");if(BJ.over||S.coins<BJ.bet)return;S.coins-=BJ.bet;S.wagered+=BJ.bet;save();syncBalanceBar();BJ.bet*=2;BJ.p.push(BJ.deck.pop());sfx("chip");if(val(BJ.p)>21){BJ.reveal=true;BJ.over=true;bjRender();settle(BJ.bet,0,"BLACKJACK");sfx("lose");bjActions(false);$("bjdeal").disabled=false;return}bjStand()}
 function bjResolve(){
  const pv=val(BJ.p),dv=val(BJ.d);
  if(pv===dv){
@@ -1499,12 +1537,12 @@ function rouletteConfirmBet(){
  sfx('click');
 }
 
-function rouletteSpin(choice){
+async function rouletteSpin(choice){
  try{
   if(GB_ROULETTE_BUSY){debugLog('ROULETTE','SPIN IGNORED',{reason:'BUSY'});return}
   const bet=choice&&typeof choice==='object'?choice:null;
   if(!bet){debugLog('ROULETTE','SPIN BLOCKED',{reason:'NO_BET'});return}
-  const betEl=$('bet'),rawBet=betEl?Number(betEl.value):Number(lastBet||100),b=wager(rawBet);
+  const betEl=$('bet'),rawBet=betEl?Number(betEl.value):Number(lastBet||100),b=gwager(rawBet);
   if(!b){debugLog('ROULETTE','SPIN BLOCKED',{reason:'INVALID_BET',rawBet,coins:S.coins});return}
   GB_ROULETTE_BUSY=true;
   const token=GB_GAME_TOKEN,w=$('rouletteWheel'),ball=$('rouletteBall'),numEl=$('rouletteNumber'),colEl=$('rouletteColor');
@@ -1512,10 +1550,11 @@ function rouletteSpin(choice){
 
   // European wheel order. The ball is locked to the same 37-position coordinate
   // system as the pockets, so the visual stop and the reported number can never diverge.
+  let SV=null;try{SV=await fnRound('roulette',b,{type:bet.type,value:bet.value})}catch(e){GB_ROULETTE_BUSY=false;return}
   const pockets=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
   const red=[1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36];
   const step=360/37;
-  const idx=Math.floor(Math.random()*pockets.length);
+  const idx=SV?pockets.indexOf(SV.outcome.n):Math.floor(Math.random()*pockets.length);
   const n=pockets[idx];
   const color=n===0?'green':red.includes(n)?'red':'black';
   const currentWheel=Number(w.dataset.angle||0);
