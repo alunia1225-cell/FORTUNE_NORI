@@ -48,7 +48,7 @@ function imageTile(t,cls='',extra=''){return `<img class="fnm-tile ${cls}" src="
 function backTile(cls=''){return `<span class="fnm-back ${cls}" aria-hidden="true"></span>`}
 function removeTiles(hand,targets){const src=hand.slice();for(const wanted of targets){const i=src.findIndex(x=>tileBase(x)===tileBase(wanted));if(i<0)return null;src.splice(i,1)}return src}
 function takeMatching(hand,target,n){const out=[];for(const t of hand)if(tileBase(t)===tileBase(target)){out.push(t);if(out.length===n)break}return out}
-const viewOf=(seat,count)=>count===3&&seat===2?3:seat;
+const viewOf=(seat,count,me=0)=>{const rel=(seat-me+count)%count;return count===3&&rel===2?3:rel};
 function calledSlot(seat,from,count=4){const d=(from-seat+count)%count;return d===count-1?0:d===Math.floor(count/2)?1:2}
 
 function decomposeStandard(tiles,needSets=4){
@@ -882,6 +882,7 @@ class Game{
 
 class MahjongUI{
   constructor(host){
+    this.me=0;this.netRole=null;this.remote=new Set();this.netOps=[];this.netRiichi=[];
     this.host=host;
     this.mode='yonma';this.game=new Game(this.mode);
     this.running=false;
@@ -1059,6 +1060,7 @@ class MahjongUI{
   stop(){
     cancelMahjongAudioTimers();
     this.running=false;
+    if(this.netRole){clearInterval(this.netTimerA);clearInterval(this.netTimerB);clearTimeout(this._pt);const r=this.netRole;this.netRole=null;try{window.fnApi('/rooms/leave',{method:'POST',body:'{}'}).catch(()=>{})}catch(_){}}
     if(this.timer){clearTimeout(this.timer);this.timer=null}
     if(this.callTimer){clearTimeout(this.callTimer);this.callTimer=null}
     for(const id of this.winEffectTimers)clearTimeout(id);
@@ -1090,7 +1092,7 @@ class MahjongUI{
   }
 
   schedule(){
-    if(!this.running)return;
+    if(!this.running||this.netRole==='guest')return;
     if(this.timer)clearTimeout(this.timer);
     const g=this.game;
     // All CPU decisions/reactions use one fixed 2-second cadence.
@@ -1103,9 +1105,92 @@ class MahjongUI{
     },delay);
   }
 
+
+  // ===== オンライン対戦(友人戦) =====
+  // ホスト: 端末で対局を進め、各参加者向けの画面データを配信する。参加者: 配信された画面を表示し、操作をホストへ送る。
+  remoteSeats(){return [...this.remote]}
+  netWaitKey(){const g=this.game;return [g.phase,g.current,g.turnNo,g.discardSerial,g.lastDiscard,g.reactionPassed?[...g.reactionPassed].join(','):''].join('|')}
+  netTimedOut(ms){const k=this.netWaitKey();if(this._wk!==k){this._wk=k;this._wt=Date.now()}return Date.now()-this._wt>=ms}
+  netInitHost(info){
+    this.netRole='host';this.me=0;this.netInfo=info;this.remote=new Set(info.seats.filter(x=>!x.cpu&&x.seat!==0).map(x=>x.seat));this.netLastId=0;this.netFail=0;
+    this.netTimerA=setInterval(()=>this.netPollActions(),600);
+  }
+  netInitGuest(info){
+    this.netRole='guest';this.me=info.mySeat;this.netInfo=info;this.netVer=-1;
+    this.netTimerB=setInterval(()=>this.netPollView(),700);
+  }
+  async netPollActions(){
+    if(this._polling||!this.running||this.netRole!=='host')return;this._polling=true;
+    try{
+      const d=await window.fnApi('/mj/actions?after='+this.netLastId);
+      for(const a of d.actions||[]){this.netLastId=Math.max(this.netLastId,a.id);try{this.execRemote(a.seat,a.cmd)}catch(err){console.error(err)}}
+    }catch(_){}finally{this._polling=false}
+  }
+  execRemote(seat,cmd){
+    const g=this.game,p=g.players[seat];if(!p||!cmd)return;
+    if(cmd.k==='leave'){this.remote.delete(seat);p.name='CPU '+seat;p.admin=false;this.render();this.schedule();return}
+    if(!this.remote.has(seat))return;
+    if(cmd.k==='tile'){const i=p.hand.indexOf(cmd.t);if(i>=0)this.handleTile(i,seat)}
+    else if(cmd.k==='riichi'){const i=p.hand.indexOf(cmd.t);if(i>=0)this.handleRiichiTile(i,seat)}
+    else if(cmd.k==='action'&&typeof cmd.a==='string'&&cmd.a!=='riichi')this.handleAction(cmd.a,seat);
+    this.render();this.schedule();
+  }
+  buildView(seat){
+    const g=this.game;
+    const snap=JSON.parse(JSON.stringify(g,(k,v)=>v instanceof Set?[...v]:v));
+    const open=new Set([...(g.phase==='drawEnd'?(g.pending?.tenpai||[]):[]),...(g.phase==='win'?(g.pending?.winners||[]).map(w=>w.seat):[])]);
+    snap.players.forEach((q,i)=>{if(i!==seat&&!open.has(i)){q.hand=q.hand.map(()=>'x');if(q.lastDraw)q.lastDraw='x'}});
+    snap.wall=(snap.wall||[]).map(()=>'x');snap.dead=(snap.dead||[]).map(()=>'x');snap.rinshan=(snap.rinshan||[]).map(()=>'x');
+    if(g.phase!=='win'&&g.phase!=='sessionEnd')snap.uraIndicators=(snap.uraIndicators||[]).map(()=>'x');
+    try{snap.ops=this.humanActions(seat)}catch(_){snap.ops=[]}
+    try{const p=g.players[seat];snap.riichiTiles=g.phase==='discard'&&g.current===seat&&!p.riichi?p.hand.filter(t=>canRiichiTile(p,t,g)&&!p.forbidden.includes(tileBase(t))):[]}catch(_){snap.riichiTiles=[]}
+    snap.netLeftMs=Math.max(0,(g.phase==='discard'&&this.remote.has(g.current)?20000:15000)-(Date.now()-(this._wt||Date.now())));
+    return JSON.stringify(snap);
+  }
+  netPublishSoon(){if(this._pt)return;this._pt=setTimeout(()=>{this._pt=null;this.netPublish()},120)}
+  async netPublish(){
+    if(this.netRole!=='host'||!this.running)return;
+    const views={};for(const s of this.remote)views[s]=this.buildView(s);
+    try{await window.fnApi('/mj/publish',{method:'POST',body:JSON.stringify({views,ended:this.game.phase==='sessionEnd'})});this.netFail=0}
+    catch(e){if(++this.netFail>=8){this.showRuntimeError(new Error('通信できません'))}}
+  }
+  async netPollView(){
+    if(this._polling||!this.running||this.netRole!=='guest')return;this._polling=true;
+    try{
+      const d=await window.fnApi('/mj/view?since='+this.netVer);
+      if(d.status==='abandoned'){this.netEnded('ホストが退出したため対局を終了しました');return}
+      if(!d.same&&d.view){this.netVer=d.ver;this.netApply(d.view)}
+    }catch(_){}finally{this._polling=false}
+  }
+  netApply(view){
+    const snap=JSON.parse(view),g=this.game;
+    this.netOps=snap.ops||[];this.netRiichi=snap.riichiTiles||[];this.netLeft=snap.netLeftMs;
+    delete snap.ops;delete snap.riichiTiles;
+    Object.assign(g,snap);g.reactionPassed=new Set(snap.reactionPassed||[]);
+    if(g.phase!=='discard'||g.current!==this.me)this.riichiMode=false;
+    this.render();
+  }
+  async netSend(cmd){try{await window.fnApi('/mj/act',{method:'POST',body:JSON.stringify({cmd})})}catch(_){}}
+  netEnded(msg){
+    clearInterval(this.netTimerB);const ov=$(this.host,'#overlay');if(!ov)return;ov.classList.remove('hidden');
+    ov.innerHTML=`<div class="fnm-result"><b>${esc(msg)}</b><button data-close>閉じる</button></div>`;
+  }
+
   stepAI(){
     const g=this.game;
-    if(!this.running||g.phase==='sessionEnd')return;
+    if(!this.running||g.phase==='sessionEnd'||this.netRole==='guest')return;
+    // オンライン: 結果画面は一定時間で自動的に次へ。人間の手番・反応は時間切れでCPUが代行する
+    if(this.netRole==='host'){
+      if(g.phase==='win'||g.phase==='drawEnd'||g.phase==='abortive'){if(this.netTimedOut(18000)){this.advanceAfterResult();this.render()}return}
+      if(g.phase==='discard'&&this.remote.has(g.current)&&!this.netTimedOut(20000)){this.render();return}
+      if(g.phase==='reaction'){
+        for(const rs of [...this.remote]){
+          if(g.reactionPassed?.has(rs))continue;
+          const o=g.actionOptions(rs);
+          if(!(o.ron||o.pon||o.daiminkan||o.chi.length)||this.netTimedOut(15000))g.pass(rs);
+        }
+      }
+    }
 
     if(g.phase==='discard'&&g.current===0){
       const p=g.players[0];
@@ -1201,6 +1286,12 @@ class MahjongUI{
     // Human reaction has to be resolved before automatic AI calls whenever the human
     // has a legal action at the current reaction priority. This is what prevents the
     // CPU from stealing a legal player pon/chi window.
+    const humanSet=new Set([0,...this.remote]);
+    for(const hs of this.remote){
+      if(g.reactionPassed.has(hs))continue;
+      const o=g.actionOptions(hs);
+      if(o.ron||o.pon||o.daiminkan||o.chi.length)return false;
+    }
     const humanOpts=g.actionOptions(0);
     const humanRon=!!humanOpts.ron;
     if(!g.reactionPassed.has(0)){
@@ -1211,7 +1302,7 @@ class MahjongUI{
     }
 
     const rons=g.ronCandidates();
-    const aiRons=rons.filter(x=>x.seat!==0);
+    const aiRons=rons.filter(x=>!humanSet.has(x.seat));
     if(aiRons.length){
       g.phase='win';
       g.pending={winners:aiRons.map(x=>({
@@ -1227,7 +1318,7 @@ class MahjongUI{
 
     const candidates=[];
     for(let seat=0;seat<g.playerCount;seat++){
-      if(seat===0)continue;
+      if(humanSet.has(seat))continue;
       if(g.reactionPassed.has(seat))continue;
       const p=g.players[seat],o=g.actionOptions(seat);
       if(o.daiminkan){
@@ -1346,24 +1437,28 @@ class MahjongUI{
     if(t.hasAttribute('data-close')){try{window.closeGame?.()}catch(_){}}
   }
 
-  handleAction(action){
+  handleAction(action,seat=this.me){
     const g=this.game;
     if(!this.running)return;
+    if(this.netRole==='guest'){
+      if(action==='riichi'){this.riichiMode=true;this.render();return}
+      this.netSend({k:'action',a:action});return;
+    }
     if(action==='nuki'){
-      if(g.extractNorth(0))this.render();
+      if(g.extractNorth(seat))this.render();
       return;
     }
     if(action==='pass'){
-      g.pass(0);
+      g.pass(seat);
       this.resolveAIReactions();
       this.render();
       return;
     }
     if(action==='ron'){
-      const humanRon=g.ronScore(0);
+      const humanRon=g.ronScore(seat);
       if(humanRon){
-        const human={seat:0,tile:g.lastDiscard,tsumo:false,score:humanRon,distance:(0-g.lastActor+g.players.length)%g.players.length,from:g.lastActor};
-        const others=g.ronCandidates().filter(x=>x.seat!==0).map(x=>({
+        const human={seat,tile:g.lastDiscard,tsumo:false,score:humanRon,distance:(seat-g.lastActor+g.players.length)%g.players.length,from:g.lastActor};
+        const others=g.ronCandidates().filter(x=>x.seat!==seat).map(x=>({
           seat:x.seat,tile:g.lastDiscard,tsumo:false,score:x.score,
           distance:x.distance,from:g.lastActor
         }));
@@ -1377,28 +1472,28 @@ class MahjongUI{
     if(action==='pon'){
       // Re-check the player's own legal Pon at click time.  This prevents a stale
       // rendered action row from silently turning into a pass after a reaction update.
-      if(g.phase!=='reaction'||g.lastDiscard==null||g.lastActor===0)return;
-      const p=g.players[0];
-      if(!p||p.riichi||g.reactionPassed.has(0)||g.abortiveReason())return;
+      if(g.phase!=='reaction'||g.lastDiscard==null||g.lastActor===seat)return;
+      const p=g.players[seat];
+      if(!p||p.riichi||g.reactionPassed.has(seat)||g.abortiveReason())return;
       if(g.ronCandidates().length)return;
       const used=takeMatching(p.hand,g.lastDiscard,2);
       if(used.length!==2||!legalPon(p,g.lastDiscard))return;
-      if(g.callMeld(0,'pon',used))this.render();
+      if(g.callMeld(seat,'pon',used))this.render();
       return;
     }
     if(action==='daiminkan'){
-      if(g.performKan(0,'daiminkan',g.lastDiscard))this.render();
+      if(g.performKan(seat,'daiminkan',g.lastDiscard))this.render();
       return;
     }
     if(action.startsWith('chi:')){
       try{
         const opt=JSON.parse(action.slice(4));
-        if(g.callMeld(0,'chi',opt))this.render();
+        if(g.callMeld(seat,'chi',opt))this.render();
       }catch(_){}
       return;
     }
     if(action==='tsumo'){
-      const p=g.players[0];
+      const p=g.players[seat];
       if(!p.lastDraw)return;
       const ctx={
         tsumo:true,seatWind:p.wind,roundWind:p.roundWind,
@@ -1410,48 +1505,51 @@ class MahjongUI{
       const w=calcWin(p,p.lastDraw,ctx);
       if(w.valid){
         g.phase='win';
-        g.pending={winners:[{seat:0,tile:p.lastDraw,tsumo:true,score:w,from:0}],ctx};
+        g.pending={winners:[{seat,tile:p.lastDraw,tsumo:true,score:w,from:seat}],ctx};
         this.render();
       }
       return;
     }
     if(action==='kyuushukyuhai'){
-      if(g.kyuushukyuhai(0)){g.phase='abortive';g.pending={reason:'九種九牌'};this.render()}
+      if(g.kyuushukyuhai(seat)){g.phase='abortive';g.pending={reason:'九種九牌'};this.render()}
       return;
     }
     if(action==='riichi'){
+      if(seat!==this.me)return;
       this.riichiMode=true;
       this.render();
       return;
     }
     if(action.startsWith('ankan:')){
-      if(g.performKan(0,'ankan',action.slice(6)))this.render();
+      if(g.performKan(seat,'ankan',action.slice(6)))this.render();
       return;
     }
     if(action.startsWith('kakan:')){
-      if(g.performKan(0,'kakan',action.slice(6)))this.render();
+      if(g.performKan(seat,'kakan',action.slice(6)))this.render();
     }
   }
 
-  handleTile(index){
-    const g=this.game,p=g.players[0];
-    if(g.phase!=='discard'||g.current!==0||this.riichiMode||(p.riichi&&p.hand[index]!==p.lastDraw))return;
+  handleTile(index,seat=this.me){
+    const g=this.game,p=g.players[seat];
+    if(g.phase!=='discard'||g.current!==seat||(seat===this.me&&this.riichiMode)||(p.riichi&&p.hand[index]!==p.lastDraw))return;
+    if(this.netRole==='guest'){const t=p.hand[index];if(!t||p.forbidden.includes(tileBase(t)))return;this.netSend({k:'tile',t});return}
     {
       const t=p.hand[index];
       if(!t||p.forbidden.includes(tileBase(t)))return;
-      g.discard(0,t,false);
+      g.discard(seat,t,false);
     }
     this.resolveAIReactions();
     this.render();
     this.schedule();
   }
 
-  handleRiichiTile(index){
-    const g=this.game,p=g.players[0];
-    if(!this.riichiMode||g.phase!=='discard'||g.current!==0)return;
+  handleRiichiTile(index,seat=this.me){
+    const g=this.game,p=g.players[seat];
+    if((seat===this.me&&!this.riichiMode)||g.phase!=='discard'||g.current!==seat)return;
     const t=p.hand[index];
+    if(this.netRole==='guest'){if(!t||!this.netRiichi.includes(t))return;this.riichiMode=false;this.netSend({k:'riichi',t});this.render();return}
     if(!t||!canRiichiTile(p,t,g))return;
-    if(g.discard(0,t,true)){
+    if(g.discard(seat,t,true)){
       this.riichiMode=false;
       this.resolveAIReactions();
       this.render();
@@ -1459,9 +1557,10 @@ class MahjongUI{
     }
   }
 
-  humanActions(){
-    const g=this.game,p=g.players[0],a=[];
-    if(g.phase==='discard'&&g.current===0){
+  humanActions(seat=this.me){
+    if(this.netRole==='guest')return this.netOps||[];
+    const g=this.game,p=g.players[seat],a=[];
+    if(g.phase==='discard'&&g.current===seat){
       if(g.mode==='sanma'&&(p.riichi?p.lastDraw==='z4':p.hand.includes('z4'))&&g.wall.length>0)a.push({id:'nuki',label:'北抜き'});
       if(p.lastDraw){
         const ctx={
@@ -1474,8 +1573,8 @@ class MahjongUI{
         const w=calcWin(p,p.lastDraw,ctx);
         if(w?.valid===true&&Array.isArray(w.yaku))a.push({id:'tsumo',label:'ツモ',primary:true});
       }
-      if(!p.riichi&&g.kyuushukyuhai(0))a.push({id:'kyuushukyuhai',label:'九種九牌'});
-      for(const k of g.kanOptions(0)){
+      if(!p.riichi&&g.kyuushukyuhai(seat))a.push({id:'kyuushukyuhai',label:'九種九牌'});
+      for(const k of g.kanOptions(seat)){
         if(p.riichi&&k.type!=='ankan')continue;
         a.push({id:`${k.type}:${k.tile}`,label:k.type==='ankan'?`暗槓 ${LABEL[k.tile]}`:`加槓 ${LABEL[k.tile]}`});
       }
@@ -1484,9 +1583,9 @@ class MahjongUI{
         if(ri)a.push({id:'riichi',label:'立直',primary:true});
       }
     }else if(g.phase==='reaction'){
-      if(g.reactionPassed?.has(0))return a;
-      const o=g.actionOptions(0);
-      const humanRon=!!g.ronScore(0);
+      if(g.reactionPassed?.has(seat))return a;
+      const o=g.actionOptions(seat);
+      const humanRon=!!g.ronScore(seat);
       if(humanRon)o.ron=true;
       if(humanRon)a.push({id:'ron',label:'ロン',danger:true});
       if(o.daiminkan)a.push({id:'daiminkan',label:'大明槓'});
@@ -1512,7 +1611,7 @@ class MahjongUI{
     const ov=$(this.host,'#overlay');
     if(this.riichiMode){
       ov.classList.remove('hidden');
-      const p=this.game.players[0],hand=p.hand;
+      const p=this.game.players[this.me],hand=p.hand;
       ov.innerHTML=`<div class="fnm-choose"><b>立直</b><span>宣言牌を選択</span><div class="fnm-choose-hand">${hand.map((t,i)=>{
         const waits=canRiichiTile(p,t,this.game)?riichiWaitsAfterDiscard(p,t):[];
         const waitText=waits.length?formatWaits(waits):'';
@@ -1525,6 +1624,7 @@ class MahjongUI{
       ov.innerHTML='';
     }
 
+    if(this.netRole==='host')this.netPublishSoon();
     if(this.game.phase==='win')this.showWin();
     else if(this.game.phase==='drawEnd')this.showDraw();
     else if(this.game.phase==='abortive')this.showAbortive();
@@ -1548,7 +1648,7 @@ class MahjongUI{
     const g=this.game;
     for(let s=0;s<g.players.length;s++){
       const p=g.players[s];
-      const card=$(this.host,`#card${viewOf(s,g.players.length)}`);
+      const card=$(this.host,`#card${viewOf(s,g.players.length,this.me)}`);
       if(card){
         card.classList.toggle('active',g.current===s);
         card.classList.toggle('riichi',p.riichi);
@@ -1557,22 +1657,22 @@ class MahjongUI{
         card.querySelector('strong').textContent=fmt(p.score);
       }
 
-      const hand=$(this.host,`#hand${viewOf(s,g.players.length)}`);
-      const meld=$(this.host,`#meld${viewOf(s,g.players.length)}`);
-      const river=$(this.host,`#river${viewOf(s,g.players.length)}`);
+      const hand=$(this.host,`#hand${viewOf(s,g.players.length,this.me)}`);
+      const meld=$(this.host,`#meld${viewOf(s,g.players.length,this.me)}`);
+      const river=$(this.host,`#river${viewOf(s,g.players.length,this.me)}`);
       const seatEl=card?.closest('.fnm-seat') || hand?.closest('.fnm-seat');
       seatEl?.classList.toggle('has-melds',p.melds.length>0);
       seatEl?.style.setProperty('--meld-count',String(p.melds.length));
       seatEl?.style.setProperty('--meld-shift',`${Math.min(155,40+(p.melds.length*38))}px`);
       meld.innerHTML=p.melds.map(m=>this.renderMeld(m,s)).join('');
-      const nuki=$(this.host,`#nuki${viewOf(s,g.players.length)}`);
+      const nuki=$(this.host,`#nuki${viewOf(s,g.players.length,this.me)}`);
       if(nuki)nuki.innerHTML=(p.nuki||[]).map(t=>imageTile(t)).join('');
       river.innerHTML=p.river.map((r,i)=>{
         const pos=this.riverGridPosition(s,i);
         return `<span class="fnm-river-tile${r.riichi?' riichi-discard':''}${r.id===g.discardSerial?' last':''}" style="grid-column:${pos.col};grid-row:${pos.row}">${imageTile(r.tile)}</span>`;
       }).join('');
 
-      if(s===0 && g.phase!=='drawEnd'){
+      if(s===this.me && g.phase!=='drawEnd'){
         const entries=p.hand.map((t,i)=>({t,i}));
         const drawIndex=p.lastDraw==null?-1:[...entries].map((x)=>x.t===p.lastDraw?x.i:-1).filter(i=>i>=0).pop()??-1;
         const riichiWaits=waitsFor(p);
@@ -1607,7 +1707,7 @@ class MahjongUI{
   renderMeld(m,s){
     const raw=m.tiles.slice();
     const calledTile=m.calledTile!=null?tileBase(m.calledTile):null;
-    const calledIndex=m.type==='ankan'?-1:(this.game.players.length===3?calledSlot(viewOf(s,3),viewOf(m.from??s,3),4):(m.calledAt??calledSlot(s,m.from??s,4)));
+    const calledIndex=m.type==='ankan'?-1:(this.game.players.length===3?calledSlot(viewOf(s,3,this.me),viewOf(m.from??s,3,this.me),4):(m.calledAt??calledSlot(s,m.from??s,4)));
     const addedIndex=m.addedIndex??-1;
     let slots=raw.slice();
 
@@ -1658,19 +1758,19 @@ class MahjongUI{
 
     for(let s=0;s<g.players.length;s++){
       const p=g.players[s];
-      const item=$(this.host,`[data-center-seat="${viewOf(s,g.players.length)}"]`);
-      const w=$(this.host,`#centerWind${viewOf(s,g.players.length)}`);
-      const score=$(this.host,`#centerScore${viewOf(s,g.players.length)}`);
+      const item=$(this.host,`[data-center-seat="${viewOf(s,g.players.length,this.me)}"]`);
+      const w=$(this.host,`#centerWind${viewOf(s,g.players.length,this.me)}`);
+      const score=$(this.host,`#centerScore${viewOf(s,g.players.length,this.me)}`);
       if(item){
-        item.classList.toggle('is-self',s===0);
+        item.classList.toggle('is-self',s===this.me);
         item.classList.toggle('is-active',g.current===s);
         item.classList.toggle('is-riichi',p.riichi);
       }
       if(w)w.textContent=WINDS[p.wind];
       if(score)score.textContent=fmt(p.score);
-      const riichi=$(this.host,`#centerRiichi${viewOf(s,g.players.length)}`);
+      const riichi=$(this.host,`#centerRiichi${viewOf(s,g.players.length,this.me)}`);
       if(riichi)riichi.hidden=!p.riichi;
-      const card=$(this.host,`#card${viewOf(s,g.players.length)}`);
+      const card=$(this.host,`#card${viewOf(s,g.players.length,this.me)}`);
       if(card){
         const badge=card.querySelector('.fnm-card-riichi');
         if(badge)badge.hidden=!p.riichi;
@@ -1699,7 +1799,7 @@ class MahjongUI{
     const label={pon:'ポン',chi:'チー',daiminkan:'大明槓',ankan:'暗槓',kakan:'加槓',nuki:'北抜き'}[ev.type]||ev.type;
     const who=ev.type==='nuki'?`<small>${dispName(this.game.players[ev.seat])}（${WINDS[this.game.players[ev.seat].wind]}家）</small>`:'';
     const tiles=ev.tiles.map(imageTile).join('');
-    box.className=`fnm-callcutin seat-${viewOf(ev.seat,this.game.players.length)}`;
+    box.className=`fnm-callcutin seat-${viewOf(ev.seat,this.game.players.length,this.me)}`;
     box.innerHTML=`${who}<b class="fnm-call-label">${label}</b><span class="fnm-cut-tiles">${tiles}</span>`;
     box.classList.remove('hidden');
     if(this.callTimer)clearTimeout(this.callTimer);
@@ -1770,7 +1870,7 @@ class MahjongUI{
     if(!w.length)return;
     const names=w.map(x=>g.players[x.seat].name).join('・');
     const winKey=`${g.roundIndex}:${g.discardSerial}:${w.map(x=>`${x.seat}-${x.tile}-${x.tsumo?'T':'R'}`).join(',')}`;
-    const selfYakumanTsumo=w.length===1&&w[0].seat===0&&w[0].tsumo&&!!w[0].score?.yakuman;
+    const selfYakumanTsumo=w.length===1&&w[0].seat===this.me&&w[0].tsumo&&!!w[0].score?.yakuman;
     if(selfYakumanTsumo&&this.winEffectKey!==winKey){
       this.winEffectKey=winKey;
       this.playYakumanTsumoEffect(winKey,()=>this.render());
@@ -1817,7 +1917,7 @@ class MahjongUI{
 
   async settleMatch(rows){
     if(this.settled||!this.matchId||!window.FN_MJ_FINISH)return;this.settled=true;
-    const rank=rows.findIndex(p=>p.seat===0)+1;if(!rank)return;
+    const rank=rows.findIndex(p=>p.seat===this.me)+1;if(!rank)return;
     this.settleMsg='ポイント精算中…';this.paintSettle();
     try{const pay=await window.FN_MJ_FINISH(this.matchId,this.game.mode,rank);this.settleMsg=`${rank}位  +${fmt(pay)} PT`;this.settleRetry=null}
     catch(e){this.settled=false;this.settleMsg='精算に失敗しました（'+e.message+'）';this.settleRetry=()=>this.settleMatch(rows)}
@@ -1848,6 +1948,7 @@ class MahjongUI{
 
   advanceAfterResult(){
     const g=this.game;
+    if(this.netRole==='guest')return;
     if(g.phase==='sessionEnd')return;
     if(g.phase==='win')this.applyWin();
     else if(g.phase==='drawEnd'||g.phase==='abortive')this.applyDraw();
@@ -2043,6 +2144,29 @@ function safeStart(mode){
   if(mode==='sanma'){loadSanma(host);return;}
   enterMatch(mode).then(matchId=>{const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;ui.matchId=matchId;ui.start(mode)}).catch(err=>{safeStart();if(err.message==='INSUFFICIENT_POINTS')lobbyShort();else lobbyNote('開始できませんでした: '+({GAME_MAINTENANCE:'メンテナンス中です',GAME_DISABLED:'このゲームは停止中です',MAINTENANCE:'メンテナンス中です'}[err.message]||err.message))});
 }
+
+// オンライン麻雀(友人戦)の入口: ルームから呼ばれる
+window.FN_MAHJONG_NET_START=async function(){
+  const host=document.getElementById('modalContent');if(!host)return;
+  if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}
+  host.classList.add('fn-mahjong-host');
+  host.innerHTML=`<section class="fnm-select-lobby fnm-loading">${closeBtn}<h2>オンライン麻雀</h2><p data-load-text>卓に接続中…</p></section>`;
+  bindClose(host);
+  try{
+    const info=await window.fnApi('/mj/info');
+    const mode=info.mode==='sanma'?'sanma':'yonma';
+    RULES={...RULES,...(mode==='sanma'?RULESET_3P:RULESET_4P)};
+    const game=new Game(mode);
+    if(info.isHost){game.reset();game.start();for(const st of info.seats){const p=game.players[st.seat];p.name=st.name;p.admin=st.name==='391x'}}
+    const ui=new MahjongUI(host);window.__FN_MJ_UI=ui;window.FN_MJ_ACTIVE=false;
+    if(info.isHost)ui.netInitHost(info);else ui.netInitGuest(info);
+    ui.start(mode,game);
+    if(!info.isHost)ui.netPollView();
+  }catch(err){
+    const p=host.querySelector('[data-load-text]');if(p)p.textContent='接続できませんでした: '+err.message;
+  }
+};
+if(window.__FN_TEST__)window.__FN_MJ_INTERNALS={Game,MahjongUI,setRules:m=>{RULES={...RULES,...(m==='sanma'?RULESET_3P:RULESET_4P)}}};
 function safeStop(){loadToken++;const host=document.getElementById('modalContent');if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}host?.classList.remove('fn-mahjong-host')}
 window.FN_MAHJONG_START=safeStart;window.FN_MAHJONG_STOP=safeStop;
 })();
