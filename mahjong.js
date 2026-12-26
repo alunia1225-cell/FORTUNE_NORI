@@ -359,7 +359,7 @@ function aiYakuPotential(game,p){
   }
   return {valid:best>0,han:best};
 }
-function aiRiichiDanger(game,p,tile){
+function aiRiichiDangerLegacy(game,p,tile){
   const b=tileBase(tile),id=idOf(b);
   for(const q of game.players){
     if(q===p||!q.riichi)continue;
@@ -377,6 +377,60 @@ function aiRiichiDanger(game,p,tile){
   }
   return 1;
 }
+// ---- 守備: 相手ごとの危険度 ----
+const SUJI_PAIR={1:[4],2:[5],3:[6],4:[1,7],5:[2,8],6:[3,9],7:[4],8:[5],9:[6]};
+// 脅威になる相手(リーチ中は1.0、鳴きが多い手は低めの重み)
+function aiThreats(game,p){
+  const out=[];
+  for(const q of game.players){
+    if(q===p)continue;
+    let w=0;
+    if(q.riichi)w=1;
+    else{
+      const open=q.melds.filter(m=>m.type!=='ankan').length;
+      const dora=countDora([...q.melds.flatMap(m=>m.tiles)],game.doraIndicators);
+      if(open>=3)w=.65;else if(open===2&&dora>=1)w=.4;else if(open===2)w=.25;
+    }
+    if(w>0)out.push({q,w});
+  }
+  return out;
+}
+// その牌が相手qに当たる危険の目安(0=安全 〜 1=非常に危険)
+function aiTileDanger(game,p,q,tile,known){
+  const b=tileBase(tile),id=idOf(b);
+  if(q.river.some(r=>tileBase(r.tile)===b))return 0;                    // 現物
+  const rr=q.riichi?q.river.find(r=>r.riichi):null;
+  if(rr&&game.players.some(o=>o!==q&&o.river.some(r=>r.id>rr.id&&tileBase(r.tile)===b)))return 0; // リーチ後に通った牌
+  const vis=known[id];
+  const isDora=game.doraIndicators.some(t=>idOf(doraNext(t))===id)||REDS.has(tile);
+  let d;
+  if(id>=27){
+    d=vis>=3?.04:vis===2?.16:vis===1?.42:.6;
+    const yaku=[31,32,33,27+q.wind,27+q.roundWind].includes(id);
+    if(yaku&&vis<2)d+=.1;
+  }else{
+    const n=id%9+1,s=Math.floor(id/9);
+    d={1:.36,2:.52,3:.74,4:.88,5:.95,6:.88,7:.74,8:.52,9:.36}[n];
+    const seen=x=>q.river.some(r=>{const ri=idOf(tileBase(r.tile));return ri<27&&Math.floor(ri/9)===s&&ri%9+1===x});
+    const sj=SUJI_PAIR[n].map(seen);
+    if(n>=4&&n<=6){if(sj.every(Boolean))d=.12;else if(sj.some(Boolean))d*=.7}
+    else if(sj[0])d=Math.min(d,.18);
+    // 壁(隣の牌が4枚見えている): 両面待ちになりにくい
+    const wall=x=>x>=1&&x<=9&&known[s*9+x-1]>=4;
+    if(n<=3&&wall(n+1)||n>=7&&wall(n-1))d*=.7;
+    if(n>=4&&n<=6&&(wall(n-1)||wall(n+1)))d*=.85;
+    if(vis>=3)d*=.8;
+  }
+  if(isDora)d=Math.min(1,d+.12);
+  return Math.max(0,Math.min(1,d));
+}
+function aiDangerOf(game,p,tile,threats=aiThreats(game,p),known=aiKnownCounts(game,p)){
+  let safe=1;
+  for(const {q,w} of threats)safe*=1-w*aiTileDanger(game,p,q,tile,known);
+  return 1-safe;
+}
+// 呼び出し側(鳴き判断)用: 他家のリーチ・鳴きに対する危険度
+function aiRiichiDanger(game,p,tile){return aiDangerOf(game,p,tile)}
 function aiTileShape(hand,tile){
   const id=idOf(tile),c=counts(hand),n=id<27?id%9+1:-1,s=id<27?Math.floor(id/9):-1;
   if(id>=27)return c[id]>=2?3:0;
@@ -385,7 +439,7 @@ function aiTileShape(hand,tile){
   if(n>2&&c[s*9+n-3])v+=1;if(n<8&&c[s*9+n+1])v+=1;
   return v;
 }
-function aiBestDiscard(game,p){
+function aiBestDiscardLegacy(game,p){
   const hand=p.hand.slice();
   const base=playerShanten(p,hand);let best=null;
   for(const tile of hand){
@@ -404,6 +458,58 @@ function aiBestDiscard(game,p){
     if(best===null||score<best.score)best={tile,score,sh,uke};
   }
   return best||{tile:hand[hand.length-1],score:0,sh:base,uke:0};
+}
+function aiHandValue(game,p,sh){
+  const tiles=[...p.hand,...p.melds.flatMap(m=>m.tiles)];
+  let v=countDora(tiles,game.doraIndicators);
+  const c=counts(tiles);for(const id of [31,32,33,27+p.wind,27+p.roundWind])if(c[id]>=3)v+=1;
+  if(closedHand(p))v+=1;                      // 門前ならリーチ・ツモの見込み
+  if(sh<=0){const y=aiYakuPotential(game,p);if(y.valid)v=Math.max(v,y.han+countDora(tiles,game.doraIndicators))}
+  if(p.seat===game.dealer)v+=.8;
+  return v;
+}
+function aiBestDiscard(game,p){
+  if(game.aiLegacySeats?.has(p.seat))return aiBestDiscardLegacy(game,p);
+  const hand=p.hand.slice();
+  const base=playerShanten(p,hand),threats=aiThreats(game,p),known=aiKnownCounts(game,p);
+  const threatMax=threats.reduce((m,t)=>Math.max(m,t.w),0);
+  const cands=[];
+  for(const tile of hand){
+    if(p.forbidden.includes(tileBase(tile)))continue;
+    const next=removeTiles(hand,[tile]);if(!next)continue;
+    const q={...p,hand:sortTiles(next)};
+    const sh=playerShanten(q),uke=aiUkeire(game,q,q.hand);
+    const danger=threats.length?aiDangerOf(game,p,tile,threats,known):0;
+    const dora=countDora(q.hand,game.doraIndicators);
+    const shape=aiTileShape(hand,tile);
+    let eff=sh*10000-uke*18-dora*45-shape*7;
+    if(isYao(tile)&&base<=1)eff+=80;
+    cands.push({tile,sh,uke,danger,eff});
+  }
+  if(!cands.length)return {tile:hand[hand.length-1],score:0,sh:base,uke:0};
+  const bestEff=cands.reduce((a,b)=>b.eff<a.eff?b:a);
+  let mode='free';
+  if(threats.length){
+    // 押し引き: 自分の進み具合・打点・場の脅威・残り枚数
+    const value=aiHandValue(game,{...p,hand:sortTiles(removeTiles(hand,[bestEff.tile])||hand)},bestEff.sh);
+    const late=game.wall.length<22;
+    const ownUke=bestEff.uke;
+    if(bestEff.sh<=0)mode=(value>=2||ownUke>=5||threatMax<1)&&!(late&&ownUke<3)?'push':'balance';
+    else if(bestEff.sh===1)mode=(value>=3.5&&ownUke>=7&&threatMax<=1&&!late)||(threatMax<.5&&ownUke>=6)?'balance':'fold';
+    else mode=threatMax>=.65?'fold':'balance';
+    if(mode==='push'&&value<2&&cands.some(c=>c.sh<=bestEff.sh&&c.danger>.6)&&threatMax>=1)mode='balance';
+  }
+  let best=null;
+  for(const c of cands){
+    let score;
+    if(mode==='fold')score=c.danger*100000+c.eff;                       // 最も安全な牌(同じ安全度なら効率の良い牌)
+    else if(mode==='balance')score=c.eff+c.danger*(1500+threatMax*1500); // 危険牌は大きく減点
+    else if(mode==='push')score=c.eff+c.danger*350;
+    else score=c.eff;
+    if(best===null||score<best.score)best={tile:c.tile,score,sh:c.sh,uke:c.uke,mode,danger:c.danger,eff:c.eff};
+  }
+  best.score=best.eff;   // 呼び出し側(リーチ判定)は効率基準のスコアを使う
+  return best;
 }
 function aiOpenYakuPaths(game,p){
   const ids=[...p.hand,...p.melds.flatMap(m=>m.tiles)].map(idOf);
@@ -462,7 +568,8 @@ function aiCallEvaluation(game,p,type,used,called){
   const hasYakuRoute=best.yp.valid||best.nextPath.paths.length>0;
   const improving=best.sh<baseSh||best.uke>=baseUke+3;
   const valueCall=path.strong||doraCall>0||best.yp.han>=2;
-  const safeEnough=!game.players.some(q=>q!==p&&q.riichi) || aiRiichiDanger(game,p,best.discard)<=0.2 || best.sh<=1;
+  const threatNow=aiThreats(game,p).reduce((m,t)=>Math.max(m,t.w),0);
+  const safeEnough=!threatNow || (best.sh<=1&&aiRiichiDanger(game,p,best.discard)<=.35) || (best.sh===0);
   let accept=hasYakuRoute&&best.sh<=baseSh&&(improving||valueCall)&&safeEnough;
   // A chi is the easiest call to overuse, so require a concrete open-hand route.
   if(type==='chi')accept=accept&&path.paths.some(x=>['tanyao','honitsu','chinitsu'].includes(x))&&best.sh<baseSh||
@@ -1192,7 +1299,7 @@ class MahjongUI{
       }
     }
 
-    if(g.phase==='discard'&&g.current===0){
+    if(g.phase==='discard'&&g.current===0&&!this.allAI){
       const p=g.players[0];
       if(p.riichi&&p.lastDraw!=null){
         // リーチ中の北ツモは、抜くか切るかをプレイヤーが選ぶ
@@ -1215,7 +1322,7 @@ class MahjongUI{
       }
     }
 
-    if(g.phase==='discard'&&g.current!==0){
+    if(g.phase==='discard'&&(g.current!==0||this.allAI)){
       const p=g.players[g.current];
       const draw=p.lastDraw;
       if(g.mode==='sanma'&&g.wall.length>0&&(p.riichi?p.lastDraw==='z4'&&!calcWin(p,'z4',{tsumo:true,seatWind:p.wind,roundWind:p.roundWind,doraIndicators:g.doraIndicators,uraIndicators:g.uraIndicators}).valid:p.hand.includes('z4'))){
@@ -1249,7 +1356,10 @@ class MahjongUI{
           const score=sh*10000-uke*22;
           if(score<reachScore){reachScore=score;reachTile=t;}
         }
-        if(reachTile!=null&&reachScore<=normal.score+450)g.discard(p.seat,reachTile,true);
+        const chase=g.players.some(o=>o!==p&&o.riichi);
+        let okReach=reachTile!=null&&reachScore<=normal.score+450;
+        if(okReach&&chase&&!g.aiLegacySeats?.has(p.seat)){const h2=removeTiles(hand,[reachTile]),u2=aiUkeire(g,{...p,hand:sortTiles(h2)},sortTiles(h2));okReach=u2>=5||aiHandValue(g,p,0)>=3}
+        if(okReach)g.discard(p.seat,reachTile,true);
         else g.discard(p.seat,normal.tile,false);
       }else{
         g.discard(p.seat,tile,false);
@@ -1259,7 +1369,8 @@ class MahjongUI{
       return;
     }
 
-    if(g.phase==='reaction'){
+    if(this.allAI&&g.phase==='reaction'){this.resolveAIReactions();return}
+    if(g.phase==='reaction'&&!this.allAI){
       const human=this.humanActions();
       if(g.reactionPassed?.has(0)){
         this.resolveAIReactions();
@@ -1286,7 +1397,7 @@ class MahjongUI{
     // Human reaction has to be resolved before automatic AI calls whenever the human
     // has a legal action at the current reaction priority. This is what prevents the
     // CPU from stealing a legal player pon/chi window.
-    const humanSet=new Set([0,...this.remote]);
+    const humanSet=new Set(this.allAI?[]:[0,...this.remote]);
     for(const hs of this.remote){
       if(g.reactionPassed.has(hs))continue;
       const o=g.actionOptions(hs);
@@ -1294,7 +1405,7 @@ class MahjongUI{
     }
     const humanOpts=g.actionOptions(0);
     const humanRon=!!humanOpts.ron;
-    if(!g.reactionPassed.has(0)){
+    if(!this.allAI&&!g.reactionPassed.has(0)){
       if(humanRon)return false;
       // Keep a legal human call window open until the player chooses it or passes.
       // Pon is legal against a discard from ANY other seat, including honors.
@@ -1344,7 +1455,7 @@ class MahjongUI{
     candidates.sort((a,b)=>b.prio-a.prio||a.distance-b.distance||a.score-b.score);
     const bestAI=candidates[0]||null;
 
-    if(!g.reactionPassed.has(0)){
+    if(!this.allAI&&!g.reactionPassed.has(0)){
       const humanHasPon=humanOpts.pon||humanOpts.daiminkan;
       const humanHasChi=humanOpts.chi.length>0;
       // Human pon/kan beats AI chi. Among pon/kan, the player closest to the discarder wins.
@@ -1665,6 +1776,7 @@ class MahjongUI{
       seatEl?.style.setProperty('--meld-count',String(p.melds.length));
       seatEl?.style.setProperty('--meld-shift',`${Math.min(155,40+(p.melds.length*38))}px`);
       meld.innerHTML=p.melds.map(m=>this.renderMeld(m,s)).join('');
+      {const mw=p.melds.length?meld.scrollWidth:0;meld.style.setProperty('--mw',mw+'px');seatEl?.style.setProperty('--mw',mw+'px')}
       const nuki=$(this.host,`#nuki${viewOf(s,g.players.length,this.me)}`);
       if(nuki)nuki.innerHTML=(p.nuki||[]).map(t=>imageTile(t)).join('');
       river.innerHTML=p.river.map((r,i)=>{
@@ -1691,7 +1803,7 @@ class MahjongUI{
       }else{
         const reveal= g.phase==='drawEnd' && (g.pending?.tenpai||[]).includes(s);
         hand.innerHTML=reveal
-          ? p.hand.map(t=>imageTile(t)).join('')
+          ? p.hand.map(t=>imageTile(t,'fnm-open')).join('')
           : Array.from({length:p.hand.length},()=>backTile()).join('');
       }
     }
@@ -1705,12 +1817,14 @@ class MahjongUI{
   }
 
   renderMeld(m,s){
-    const raw=m.tiles.slice();
+    // 加槓: 追加した牌は鳴いた牌の上に重ねて横向きに置く
+    const kakan=m.type==='kakan'&&(m.addedIndex??-1)>=0&&m.tiles.length===4;
+    const addedTile=kakan?m.tiles[m.addedIndex]:null;
+    const raw=kakan?m.tiles.filter((_,i)=>i!==m.addedIndex):m.tiles.slice();
     const calledTile=m.calledTile!=null?tileBase(m.calledTile):null;
     const calledIndex=m.type==='ankan'?-1:(this.game.players.length===3?calledSlot(viewOf(s,3,this.me),viewOf(m.from??s,3,this.me),4):(m.calledAt??calledSlot(s,m.from??s,4)));
-    const addedIndex=m.addedIndex??-1;
     let slots=raw.slice();
-
+    const pos=Math.max(0,Math.min(raw.length-1,calledIndex>=0?calledIndex:raw.length-1));
     if(m.type!=='ankan'&&calledTile!=null){
       const actualIndex=raw.findIndex(t=>tileBase(t)===calledTile);
       const called=actualIndex>=0?raw[actualIndex]:raw[raw.length-1];
@@ -1718,17 +1832,15 @@ class MahjongUI{
       const idx=rest.indexOf(called);
       if(idx>=0)rest.splice(idx,1);
       rest.sort((a,b)=>idOf(a)-idOf(b));
-      const pos=Math.max(0,Math.min(raw.length-1,calledIndex>=0?calledIndex:raw.length-1));
       slots=[];
       for(let i=0;i<raw.length;i++)slots.push(i===pos?called:rest.shift());
     }
-
     return `<span class="fnm-meld-group ${esc(m.type)}">${slots.map((t,i)=>{
-      const pos=Math.max(0,Math.min(raw.length-1,calledIndex>=0?calledIndex:raw.length-1));
       const isCalled=m.type!=='ankan'&&calledTile!=null&&i===pos;
-      const isAdded=i===addedIndex;
-      const face=(m.type==='ankan'&&(i===0||i===raw.length-1))?backTile():imageTile(t);
-      return `<span class="fnm-meld-tile${isCalled?' is-called':''}${isAdded?' is-added':''}">${face}</span>`;
+      const face=(m.type==='ankan'&&(i===0||i===slots.length-1))?backTile():imageTile(t);
+      const cell=`<span class="fnm-meld-tile${isCalled?' is-called':''}">${face}</span>`;
+      if(isCalled&&kakan)return `<span class="fnm-meld-stack"><span class="fnm-meld-tile is-called is-added">${imageTile(addedTile)}</span>${cell}</span>`;
+      return cell;
     }).join('')}</span>`;
   }
 
@@ -2166,7 +2278,7 @@ window.FN_MAHJONG_NET_START=async function(){
     const p=host.querySelector('[data-load-text]');if(p)p.textContent='接続できませんでした: '+err.message;
   }
 };
-if(window.__FN_TEST__)window.__FN_MJ_INTERNALS={Game,MahjongUI,setRules:m=>{RULES={...RULES,...(m==='sanma'?RULESET_3P:RULESET_4P)}}};
+if(window.__FN_TEST__)window.__FN_MJ_INTERNALS={Game,MahjongUI,aiBestDiscard,aiBestDiscardLegacy,playerShanten,setRules:m=>{RULES={...RULES,...(m==='sanma'?RULESET_3P:RULESET_4P)}}};
 function safeStop(){loadToken++;const host=document.getElementById('modalContent');if(window.__FN_MJ_UI){try{window.__FN_MJ_UI.stop()}catch(_){}window.__FN_MJ_UI=null}host?.classList.remove('fn-mahjong-host')}
 window.FN_MAHJONG_START=safeStart;window.FN_MAHJONG_STOP=safeStop;
 })();

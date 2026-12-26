@@ -29,10 +29,10 @@ const css=document.createElement('style');css.textContent=`
 #fnMail .empty{padding:30px;text-align:center;opacity:.6}
 .fn-admin-badge{display:inline-block;margin-left:6px;padding:0 6px;border-radius:5px;background:linear-gradient(135deg,#ffd56a,#b8923a);color:#1a1306;font-size:10px;font-weight:800;letter-spacing:.06em;vertical-align:middle}
 `;document.head.appendChild(css);
-function setBadge(n){unread=n;const label=n>99?'99+':String(n);document.querySelectorAll('.fn-mailbtn .fn-mbadge').forEach(b=>{if(b.textContent!==label)b.textContent=label;if(b.hidden!==!n)b.hidden=!n})}
+function setBadge(n){unread=n;try{window.dispatchEvent(new CustomEvent('fn-mail-unread',{detail:n}))}catch(_){}const label=n>99?'99+':String(n);document.querySelectorAll('.fn-mailbtn .fn-mbadge').forEach(b=>{if(b.textContent!==label)b.textContent=label;if(b.hidden!==!n)b.hidden=!n})}
 async function refreshUnread(){if(!window.__FN_AUTH_ROLE)return;try{const d=await api('/mail/unread');setBadge(d.unread||0)}catch(_){}}
 function mount(){
-  const hosts=[document.querySelector('#appLobby .lobbyBar'),document.querySelector('header .topstats')].filter(Boolean);
+  const hosts=[document.querySelector('header .topstats')].filter(Boolean);
   for(const h of hosts){if(h.querySelector('.fn-mailbtn'))continue;const b=document.createElement('button');b.className='fn-mailbtn';b.setAttribute('aria-label','mail');b.innerHTML='✉<span class="fn-mbadge" hidden>0</span>';b.onclick=openMail;h.appendChild(b)}
   setBadge(unread)}
 async function openMail(){

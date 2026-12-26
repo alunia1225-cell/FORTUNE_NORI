@@ -10,7 +10,7 @@ const P=[
 // --- ロビー ---
 ['WELCOME BACK','おかえりなさい'],['CHOOSE YOUR','テーブルを'],['TABLE.','選ぼう'],['Touch-first casino experience.','タッチで遊ぶカジノ体験'],['BALANCE','残高'],['NET PROFIT','収支'],['WAGERED','累計ベット'],['LEVEL','レベル'],['COIN','コイン'],['POINT','ポイント'],['CHIPS','チップ'],['CHIP','チップ'],
 ['ALL GAMES','すべてのゲーム'],['ALL','すべて'],['TABLE','テーブル'],['CLASSIC','クラシック'],['REWARDS','報酬'],['SHOP','ショップ'],['HOT','注目'],['LIVE','ライブ'],['● ONLINE','● オンライン'],['ONLINE','オンライン'],['OFFLINE','オフライン'],
-['ULTIMATE SLOTS','アルティメットスロット'],['3 REELS • PAYLINES','3リール・ペイライン'],['3リール / 777 / BIG WIN','3リール / 777 / BIG WIN'],['HIGH DICE','ハイダイス'],['HIGH / LOW / EXACT','ハイ / ロー / ゾロ目'],['BLACKJACK','ブラックジャック'],['HIT / STAND / DOUBLE / SPLIT','ヒット / スタンド / ダブル / スプリット'],['HIT • STAND • DOUBLE','ヒット・スタンド・ダブル'],
+['ULTIMATE SLOTS','アルティメットスロット'],['3 REELS • PAYLINES','3リール・ペイライン'],['HIGH DICE','ハイダイス'],['HIGH / LOW / EXACT','ハイ / ロー / ゾロ目'],['BLACKJACK','ブラックジャック'],['HIT / STAND / DOUBLE / SPLIT','ヒット / スタンド / ダブル / スプリット'],['HIT • STAND • DOUBLE','ヒット・スタンド・ダブル'],
 ["TEXAS HOLD'EM",'テキサスホールデム'],['2 HOLE CARDS / 5 COMMUNITY / BET & RAISE','手札2枚 / 場に5枚 / ベット&レイズ'],['4 PLAYER • AI TABLE','4人・AIテーブル'],['ROULETTE','ルーレット'],['RED / BLACK / ZERO','赤 / 黒 / ゼロ'],['RED • BLACK • ZERO','赤・黒・ゼロ'],['HIGH & LOW','ハイ&ロー'],['Guess the next card.','次のカードを予想'],
 ['CHO-HAN','丁半'],['Two dice.','2つのダイス'],['ODD / EVEN • DICE TABLE','丁 / 半・ダイステーブル'],['COIN FLIP','コイントス'],['Heads or tails.','表か裏か'],['HEADS • TAILS','表・裏'],['LOTTERY','宝くじ'],['Win up to 100,000 COIN.','最大100,000コイン'],['CRASH ×','クラッシュ ×'],['CRASH','クラッシュ'],['Cash out before it crashes.','倍率が落ちる前にキャッシュアウト'],['RIDE THE CURVE','曲線に乗れ'],
 ['DAILY VAULT','デイリーボルト'],['Free coins every 5 hours.','5時間ごとの無料コイン'],['CHIP SHOP','チップショップ'],['Limited collection.','限定コレクション'],['MAHJONG','麻雀'],['3 / 4 PLAYER • MAHJONG','3人・4人麻雀'],['REWARDS • EXCHANGE','報酬・交換'],['PRIVATE ROOM','プライベートルーム'],['PLAY WITH FRIENDS','友達と遊ぶ'],['CREATE INVITE →','招待を作る →'],['PROFILE','プロフィール'],['PLAYER • LV.1','プレイヤー・Lv.1'],['EDIT PROFILE →','プロフィール編集 →'],
@@ -37,6 +37,7 @@ const P=[
 ];
 // 以下は [日本語, English] の並び
 const Q=[
+['3リール / 777 / BIG WIN','3 reels / 777 / BIG WIN'],['次のカードを予想。','Guess the next card.'],['2つのダイス。','Two dice.'],['表か裏か。','Heads or tails.'],['一撃100,000 COIN。','Win up to 100,000 COIN.'],['倍率が落ちる前にCASH OUT。','Cash out before the multiplier drops.'],['5時間ごとの無料コイン。','Free coins every 5 hours.'],['限定コレクション。','Limited collection.'],['準備OK','READY'],
 ['ポン','Pon'],['チー','Chi'],['ロン','Ron'],['ツモ','Tsumo'],['リーチ','Riichi'],['立直','Riichi'],['パス','Pass'],['加槓','Kakan'],['暗槓','Ankan'],['大明槓','Daiminkan'],['カン','Kan'],['北抜き','Nuki (North)'],['和了','Win'],['流局','Draw'],['荒牌平局','Exhaustive Draw'],['途中流局','Abortive Draw'],['終局','Game End'],['対局終了','Game Over'],['次へ','Next'],['戻る','Back'],['再試行','Retry'],['閉じる','Close'],
 ['ドラ','Dora'],['ドラ表示牌','Dora Indicator'],['裏ドラ','Ura Dora'],['赤ドラ','Aka Dora'],['抜きドラ','Nuki Dora'],['供託','Riichi Sticks'],['残り牌','Tiles Left'],['所持金','Balance'],['フリテン','Furiten'],['待ち','Waits'],['役満','Yakuman'],['倍役満','Double Yakuman'],['満貫','Mangan'],['跳満','Haneman'],['倍満','Baiman'],['三倍満','Sanbaiman'],['役無し','No Yaku'],['役がありません','No yaku'],
 ['一発','Ippatsu'],['門前清自摸和','Menzen Tsumo'],['平和','Pinfu'],['断么九','Tanyao'],['一盃口','Iipeikou'],['役牌','Yakuhai'],['役牌（場風）','Yakuhai (Round Wind)'],['役牌（自風）','Yakuhai (Seat Wind)'],['役牌（連風牌）','Yakuhai (Double Wind)'],['嶺上開花','Rinshan Kaihou'],['槍槓','Chankan'],['海底摸月','Haitei Raoyue'],['河底撈魚','Houtei Raoyui'],['ダブル立直','Double Riichi'],['七対子','Chiitoitsu'],['三色同順','Sanshoku Doujun'],['一気通貫','Ittsu'],['混全帯么九','Chanta'],['対々和','Toitoi'],['三暗刻','Sanankou'],['三色同刻','Sanshoku Doukou'],['三槓子','Sankantsu'],['混老頭','Honroutou'],['小三元','Shousangen'],['二盃口','Ryanpeikou'],['純全帯么九','Junchan'],['混一色','Honitsu'],['清一色','Chinitsu'],
@@ -96,7 +97,7 @@ window.FNL={lang:getLang,set:setLang,t:(ja,en)=>getLang()==='en'?en:ja,refresh:a
 // 言語ボタン(ロビー・ヘッダー・ログイン画面)
 const css=document.createElement('style');css.textContent='.fn-langbtn{background:transparent;border:1px solid #6b5a2d;color:#f3ecd8;border-radius:10px;padding:6px 10px;font-size:13px;cursor:pointer;margin-left:8px;font-weight:700;letter-spacing:.04em}.fn-langfloat{position:fixed;top:10px;right:10px;z-index:10000}';document.head.appendChild(css);
 function mountBtn(){
-  const hosts=[document.querySelector('#appLobby .lobbyBar'),document.querySelector('header .topstats')].filter(Boolean);
+  const hosts=[document.querySelector('header .topstats')].filter(Boolean);
   const login=document.getElementById('fnLoginOverlay');
   for(const h of hosts)if(!h.querySelector('.fn-langbtn'))h.appendChild(mk());
   if(login&&!login.querySelector('.fn-langbtn')){const b=mk();b.classList.add('fn-langfloat');login.appendChild(b)}

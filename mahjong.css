@@ -1511,3 +1511,23 @@
 .fn-mahjong-host .fnm-short{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
 .fn-mahjong-host .fnm-short button{padding:12px 18px;border-radius:10px;border:1px solid #6b5a2d;background:#1d2f28;color:#f3ecd8;font-size:15px;cursor:pointer}
 .fn-mahjong-host .fnm-short button.primary{background:#b8923a;color:#1a1306;font-weight:700}
+
+/* ===== 鳴き牌・聴牌開示・三麻の席 修正 ===== */
+/* 三麻: 使わない席(対面)の点数表示を出さない */
+.fn-mahjong-host .fnm-root.sanma .fnm-scoregrid .fnm-scoreitem[data-center-seat="2"],
+.fn-mahjong-host .fnm-root.sanma .fnm-scoregrid [data-center-seat="2"]{display:none!important}
+/* 聴牌流局で開く他家の手牌は伏せ牌と同じ大きさ */
+.fn-mahjong-host .fnm-hand .fnm-open{display:block;width:29px;height:40px;object-fit:contain}
+/* 鳴いた牌は横向きの幅(40px)を確保して、隣の牌と重ならないようにする */
+.fn-mahjong-host .fnm-meld-tile.is-called{width:40px!important;flex:0 0 40px!important;height:40px}
+.fn-mahjong-host .fnm-meld-stack{display:flex;flex-direction:column;justify-content:flex-end;width:40px;flex:0 0 40px}
+.fn-mahjong-host .fnm-meld-stack .fnm-meld-tile.is-called{height:30px!important;flex:0 0 30px!important}
+.fn-mahjong-host .fnm-meld-tile.is-called.is-added .fnm-tile{box-shadow:none}
+/* 左右の席: 鳴き牌が増えても画面の外にはみ出さない位置に固定 */
+.fn-mahjong-host .meld-right{right:calc(226px - var(--mw,312px)/2)!important;top:calc(150px + var(--mw,312px)/2 - 20px)!important}
+.fn-mahjong-host .meld-left{left:calc(226px - var(--mw,312px)/2)!important;bottom:calc(150px + var(--mw,312px)/2 - 20px)!important}
+/* 対面の席: 鳴き牌の分だけ手牌をずらす */
+.fn-mahjong-host .fnm-seat-top.has-melds .opp-top{left:calc(50% + max(0px,calc(var(--mw,0px) - 106px)))!important}
+/* 北抜き置き場は鳴き牌の列の端に確保(重ならない) */
+.fn-mahjong-host .fnm-nuki-1{left:1054px!important;top:80px!important}
+.fn-mahjong-host .fnm-nuki-3{left:226px!important;top:640px!important}

@@ -22,7 +22,7 @@ const css=document.createElement('style');css.textContent=`
 .pk-actions input[type=range]{width:min(280px,60vw)}
 .pk-result{background:#2a2410;border:1px solid #b8923a;border-radius:10px;padding:8px;text-align:center}
 `;document.head.appendChild(css);
-let root,timer,last,lastAt=0,busy=false,raiseTo=0;
+let root,timer,tick,last,lastAt=0,busy=false,raiseTo=0;
 const api=(p,o)=>window.fnApi(p,o);
 async function poll(){
   if(busy||!root)return;
@@ -68,9 +68,9 @@ async function leave(){
   try{await api('/rooms/leave',{method:'POST',body:'{}'})}catch(e){}
   close();document.dispatchEvent(new CustomEvent('fn-room-left'));
 }
-function close(){clearInterval(timer);timer=null;root?.remove();root=null;last=null}
+function close(){clearInterval(timer);clearInterval(tick);timer=null;tick=null;root?.remove();root=null;last=null}
 window.FN_POKER_OPEN=async()=>{
   if(root)return;root=document.createElement('div');root.id='fnPoker';root.textContent='読み込み中…';document.body.appendChild(root);
-  await poll();timer=setInterval(poll,1500);setInterval(()=>{if(root&&last&&last.street==='showdown')render()},1000);
+  await poll();timer=setInterval(poll,1500);tick=setInterval(()=>{if(root&&last&&last.street==='showdown')render()},1000);
 };
 })();
